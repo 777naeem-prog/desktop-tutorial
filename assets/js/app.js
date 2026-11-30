@@ -32,6 +32,7 @@ const ICON = {
   print: '<path d="M7 8V3.500h10V8"/><path d="M5 17H3.500V8.500h17V17H19"/><path d="M7 14h10v6.500H7z"/>',
   back: '<path d="M14 6l-6 6 6 6"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  trash: '<path d="M4.5 7h15M10 11v6M14 11v6"/><path d="M6.5 7l.8 12.5h9.4L17.5 7M9.5 7V4.5h5V7"/>',
 };
 const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
 
@@ -597,6 +598,7 @@ function productLine(p) {
 }
 
 /* ---------- customers ---------- */
+let custQuery = '';
 function viewCustomers() {
   const rows = db.customers.map((c) => {
     const docs = db.docs.filter((d) => d.customerId === c.id);
@@ -605,9 +607,26 @@ function viewCustomers() {
   view.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">People</div><h1>Customers</h1></div>
       <button class="btn primary" data-act="cust-edit">${icon('plus')} Add customer</button></div>
-    <section class="card">${rows.length ? `<table class="tbl"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th class="r">Documents</th><th class="r">Invoiced</th><th class="r">Owing</th><th></th></tr></thead><tbody>
-      ${rows.map(({ c, n, spent, owed }) => `<tr data-act="cust-edit" data-id="${c.id}"><td><b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td class="dim">${esc(c.email)}</td><td class="r">${n}</td><td class="r">${money(spent)}</td><td class="r">${owed > 0 ? `<b class="neg">${money(owed)}</b>` : '—'}</td><td class="r"><button class="btn sm" data-act="cust-invoice" data-id="${c.id}">Invoice</button></td></tr>`).join('')}
-      </tbody></table>` : '<div class="empty"><b>No customers yet.</b><p>They are saved automatically the first time you invoice or quote someone.</p></div>'}</section>`;
+    ${rows.length ? `<div class="item-bar"><input class="search" id="cust-search" type="search" placeholder="Search name, phone or email…" value="${esc(custQuery)}"><span class="dim">${rows.length} customer(s)</span></div>` : ''}
+    <section class="card" id="cust-list"></section>`;
+  const draw = () => {
+    const q = custQuery.trim().toLowerCase();
+    const list = rows.filter(({ c }) => !q || [c.name, c.phone, c.email].join(' ').toLowerCase().includes(q));
+    $('#cust-list').innerHTML = !rows.length
+      ? '<div class="empty"><b>No customers yet.</b><p>They are saved automatically the first time you invoice or quote someone.</p></div>'
+      : !list.length ? '<div class="empty"><b>No matches.</b><p>Try a different search.</p></div>'
+      : `<table class="tbl tbl-cust"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th class="r">Documents</th><th class="r">Invoiced</th><th class="r">Owing</th><th></th></tr></thead><tbody>
+        ${list.map(({ c, n, spent, owed }) => `<tr data-act="cust-edit" data-id="${c.id}">
+          <td class="who"><b>${esc(c.name)}</b><span>${esc([c.phone, c.email].filter(Boolean).join(' · '))}</span></td>
+          <td>${esc(c.phone)}</td><td class="dim">${esc(c.email)}</td><td class="r">${n}</td><td class="r">${money(spent)}</td>
+          <td class="r">${owed > 0 ? `<b class="neg">${money(owed)}</b>` : '—'}</td>
+          <td class="r nowrap"><button class="btn sm" data-act="cust-invoice" data-id="${c.id}">Invoice</button> <button class="icon-btn del-btn" title="Delete customer" aria-label="Delete ${esc(c.name)}" data-act="cust-del" data-id="${c.id}">${icon('trash')}</button></td>
+        </tr>`).join('')}
+        </tbody></table>`;
+  };
+  draw();
+  const search = $('#cust-search');
+  if (search) search.addEventListener('input', (e) => { custQuery = e.target.value; draw(); });
 }
 
 function customerModal(id) {
@@ -615,7 +634,7 @@ function customerModal(id) {
   const f = (l, k, o) => fld(l, 'name', k, c[k] || '', o);
   modal(id ? 'Edit customer' : 'Add customer', `
     <div class="grid g2">${f('Name', 'name', { req: true })}${f('Phone', 'phone')}${f('Email', 'email')}${f('ID / company reg no', 'idNo')}${f('Tax no', 'taxNo')}${f('Address', 'address', { area: 2, cls: 'span2' })}</div>
-    ${id ? `<button type="button" class="btn danger" data-act="cust-del" data-id="${id}">Delete customer</button>` : ''}`,
+    ${id ? `<button type="button" class="btn danger" data-act="cust-del" data-id="${id}">${icon('trash')} Delete customer</button>` : ''}`,
   (data) => {
     if (id) Object.assign(c, data); else db.customers.push({ id: uid(), ...data });
     saveDb(); route();
@@ -1054,9 +1073,13 @@ const ACT = {
   },
   'cust-edit': (t) => customerModal(t.dataset.id),
   'cust-del': (t) => {
-    if (!confirm('Delete this customer? Their documents are kept.')) return;
-    db.customers = db.customers.filter((c) => c.id !== t.dataset.id);
-    saveDb(); route();
+    const c = db.customers.find((x) => x.id === t.dataset.id);
+    if (!c) return;
+    const n = db.docs.filter((d) => d.customerId === c.id).length;
+    const kept = n ? `\n\nTheir ${n} invoice(s), quotation(s) and refund(s) are kept and still show their name.` : '';
+    if (!confirm(`Delete ${c.name} from your customers?${kept}`)) return;
+    db.customers = db.customers.filter((x) => x.id !== c.id);
+    saveDb(); toast(`${c.name} deleted`); route();
   },
   'cust-invoice': (t) => {
     const c = db.customers.find((x) => x.id === t.dataset.id);
