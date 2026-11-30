@@ -308,14 +308,21 @@ h1 .plate { font-size: 15px; padding: 8px 12px; transform: translateY(-2px); }
 }
 
 /* Printing: page margins top and bottom so long documents break cleanly onto page 2 */
-@page { size: A4; margin: 12mm 0; }
+/* Print: one A4 page. Laid out at 182 x 250 mm so it still fits inside whatever margins a
+   phone or printer adds; app.js scales anything longer down to fit. */
+@page { size: A4; margin: 12mm; }
+#print-root .sheet { width: 182mm; min-height: 250mm; padding: 0; box-shadow: none; }
+#print-root .lh-band .lh { margin: 0; border-radius: 10px; padding: 22px 26px; }
+#print-root .lh-band .lh-rule { margin: 0 0 26px; }
+#print-root.measure { display: block; position: fixed; left: -10000px; top: 0; }
 @media print {
   body { background: #fff; }
-  #app, #modal-root, #toast { display: none !important; }
+  #app, #modal-root, #toast, #lock, .pdf-host, .html2canvas-container { display: none !important; }
   #print-root { display: block; }
-  #print-root .sheet { zoom: 1 !important; width: 210mm; min-height: 272mm; padding-top: 0; padding-bottom: 0; }
-  #print-root .lh-band .lh { margin-top: 0; border-radius: 0; }
 }
+/* off-screen copy used to draw the PDF */
+.pdf-host { position: fixed; left: 0; top: 0; z-index: -10; width: 794px; pointer-events: none; }
+.pdf-host .sheet { box-shadow: none; zoom: 1; }
 
 .tbl td:nth-child(3) { white-space: normal; }
 .tbl td.who { width: 46%; }
@@ -603,4 +610,9 @@ body::after {
 @media (max-width: 820px) {
   .actionbar { background: rgba(250, 251, 249, .86); }
   .side nav { background: rgba(250, 251, 249, .8); }
+}
+
+@media print {
+  html, body { background: #fff !important; }
+  body::before, body::after { display: none !important; }
 }

@@ -8,6 +8,15 @@ function monogram(name) {
   return words.slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 }
 
+/* accent mixed with white, as a plain hex colour */
+function softTint(hex, amount) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#eef3f0';
+  const n = parseInt(m[1], 16);
+  const mix = (c) => Math.round(c * amount + 255 * (1 - amount)).toString(16).padStart(2, '0');
+  return '#' + mix(n >> 16) + mix((n >> 8) & 255) + mix(n & 255);
+}
+
 function docTitle(d) {
   if (d.type === 'quote') return 'Quotation';
   if (d.type === 'refund') return 'Credit Note';
@@ -114,7 +123,7 @@ function renderSheet(d) {
 
   const legal = co.regNo ? `Reg no ${esc(co.regNo)}` : '';
 
-  return `<article class="sheet lh-${esc(s.letterhead)}" style="--accent:${esc(s.accent)};--on-accent:${onAccent(s.accent)}">
+  return `<article class="sheet lh-${esc(s.letterhead)}" style="--accent:${esc(s.accent)};--on-accent:${onAccent(s.accent)};--soft:${softTint(s.accent, 0.08)}">
     <header class="lh">
       <div class="lh-brand">${mark}<div><div class="lh-name">${esc(co.name)}</div>${co.tagline ? `<div class="lh-tag">${esc(co.tagline)}</div>` : ''}</div></div>
       <div class="lh-contact">${contact}</div>

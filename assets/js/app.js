@@ -73,7 +73,24 @@ function setPreview(html) {
   $('#print-root').innerHTML = html;
   fitSheets();
 }
+/* Fit the print copy onto one page. The page is laid out narrower and shorter than A4 so it
+   still fits when a phone or printer adds its own margins; anything longer is scaled down. */
+const MM = 96 / 25.4;
+const PRINT_FIT_H = 250 * MM;
+function preparePrint() {
+  const root = $('#print-root');
+  const sheet = root && root.firstElementChild;
+  if (!sheet) return;
+  sheet.style.zoom = '';
+  root.classList.add('measure');
+  const h = sheet.getBoundingClientRect().height;
+  root.classList.remove('measure');
+  if (h > PRINT_FIT_H + 1) sheet.style.zoom = (PRINT_FIT_H / h).toFixed(4);
+}
+window.addEventListener('beforeprint', preparePrint);
+
 function printSheet(d) {
+  preparePrint();
   const old = document.title;
   if (d) document.title = `${d.number} - ${d.customer.name || DOC_TYPES[d.type].label}`;
   window.print();
@@ -270,7 +287,14 @@ function viewDoc(id) {
   if (conv) links.push([conv, 'Invoiced as']);
   refundsFor(d.id).forEach((r) => links.push([r, 'Refunded by']));
 
-  const acts = [`<button class="btn primary" data-act="print" data-id="${d.id}">${icon('print')} Print / Save PDF</button>`];
+  // touch devices share (WhatsApp, email…); computers download. Both get the same one-page PDF.
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const share = canShareFiles();
+  const acts = [
+    share ? `<button class="btn ${touch ? 'primary' : ''}" data-act="pdf-share" data-id="${d.id}" disabled>${icon('doc')} Share PDF</button>` : '',
+    `<button class="btn ${touch && share ? '' : 'primary'}" data-act="pdf-download" data-id="${d.id}" disabled>${icon('doc')} Download PDF</button>`,
+    `<button class="btn" data-act="print" data-id="${d.id}">${icon('print')} Print</button>`,
+  ].filter(Boolean);
   if (d.type === 'invoice' && outstanding(d) > 0) acts.push(`<button class="btn accent" data-act="pay" data-id="${d.id}">Record payment</button>`);
   if (d.type === 'quote' && !conv) acts.push(`<button class="btn accent" data-act="convert" data-id="${d.id}">Convert to invoice</button>`);
   if (d.type === 'invoice' && st.label !== 'Refunded') acts.push(`<button class="btn" data-act="refund" data-id="${d.id}">Refund</button>`);
@@ -298,6 +322,29 @@ function viewDoc(id) {
       </aside>
     </div>`;
   setPreview(renderSheet(d));
+  makePdf(d);
+}
+
+/* The PDF is made as soon as a document opens, so Share can open the share sheet straight from
+   the tap (phones only allow that directly from a tap, not after a wait). */
+let pdfReady = null;
+function makePdf(d) {
+  const job = { id: d.id, file: null };
+  pdfReady = job;
+  const btns = $$('[data-act="pdf-share"], [data-act="pdf-download"]');
+  btns.forEach((b) => { b.dataset.label = b.innerHTML; b.textContent = 'Preparing PDF…'; });
+  docPdfFile(d).then((file) => {
+    job.file = file;
+    if (pdfReady !== job) return;
+    btns.forEach((b) => { b.innerHTML = b.dataset.label; b.disabled = false; });
+  }).catch((e) => {
+    console.error(e);
+    if (pdfReady !== job) return;
+    btns.forEach((b) => { b.textContent = 'PDF unavailable — use Print'; });
+  });
+}
+function readyPdf(id) {
+  return pdfReady && pdfReady.id === id && pdfReady.file;
 }
 
 /* ---------- editor ---------- */
@@ -898,6 +945,18 @@ const ACT = {
   new: (t) => { pendingDraft = null; draft = null; go('#/new/' + t.dataset.type); },
   'open-doc': (t) => go('#/doc/' + t.dataset.id),
   print: (t) => printSheet(db.docs.find((x) => x.id === t.dataset.id)),
+  'pdf-download': (t) => {
+    const file = readyPdf(t.dataset.id);
+    if (file) { downloadFile(file); toast('PDF downloaded'); }
+  },
+  'pdf-share': (t) => {
+    const file = readyPdf(t.dataset.id);
+    if (!file) return;
+    navigator.share({ files: [file], title: file.name.replace(/\.pdf$/, '') }).catch((e) => {
+      if (e && e.name === 'AbortError') return; // closed the share sheet
+      downloadFile(file); toast('Sharing is not available here — the PDF was downloaded instead');
+    });
+  },
   'save-doc': (t) => saveDraft(!!t.dataset.print),
   'add-line': (t) => {
     draft.items.push({ id: uid(), kind: 'general', desc: '', details: [], qty: 1, price: 0, discount: 0 });
