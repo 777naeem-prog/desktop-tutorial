@@ -1,6 +1,6 @@
 # NN Trading — Point of Sale
 
-A desktop point of sale for NN Trading: invoices, quotations and refunds on the company letterhead, built around vehicle sales (with general items too).
+A point of sale for NN Trading: invoices, quotations and refunds on the company letterhead, for anything sold — products, parts, vehicles or services. Runs in the browser on a computer or phone, with cloud sync.
 
 ## Using it
 
@@ -22,7 +22,7 @@ On a new device, choose *Sign in to bring your records here* on the welcome scre
 
 ## Stock
 
-**Stock** holds everything you sell, vehicles and anything else, as items. Give each item a name, how many you have, the cost and the selling price, and add any details you like (VIN, mileage, colour, size, brand…); details print under the item on invoices and quotations. Press *Receive* when more comes in and *Sell* or *Quote* to start a document, or use *From stock* inside one. Invoices take stock out, refunds put it back, quotations leave it alone. Set *Warn when down to* and the dashboard flags items running low.
+**Stock** holds everything you sell as items. Give each item a name, how many you have, the cost and the selling price, and add any details you like (VIN, mileage, colour, size, brand…); details print under the item on invoices and quotations. Press *Receive* when more comes in and *Sell* or *Quote* to start a document, or use *From stock* inside one. Invoices take stock out, refunds put it back, quotations leave it alone. Set *Warn when down to* and the dashboard flags items running low.
 
 Invoice lines work the same way: *Add item*, type a description, and add details as needed.
 

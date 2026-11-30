@@ -11,7 +11,7 @@ let dirty = false;
 let currentHash = '';
 let listQuery = '';
 let stockFilter = 'stock';
-const DETAIL_HINTS = ['VIN', 'Registration', 'Mileage', 'Colour', 'Engine no', 'Year', 'Make', 'Model', 'Serial no', 'Brand', 'Size', 'Warranty', 'Condition'];
+const DETAIL_HINTS = ['Serial no', 'Model', 'Brand', 'Size', 'Colour', 'Condition', 'Warranty', 'Year', 'Code', 'VIN', 'Registration', 'Mileage'];
 
 const getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
 function setPath(o, p, v) {
@@ -24,6 +24,7 @@ function setPath(o, p, v) {
 const ICON = {
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  box: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>',
   car: '<path d="M4 16v-3l2-5.5h12l2 5.5v3"/><path d="M3 16h18v2.5H3z"/><circle cx="7.5" cy="13.5" r=".9"/><circle cx="16.5" cy="13.5" r=".9"/>',
   users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c.4-3.6 2.7-5.5 6-5.5s5.6 1.900 6 5.5"/><path d="M16 5.600a3 3 0 0 1 0 5.800M18.500 14.900c1.500.800 2.300 2.400 2.500 5.100"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>',
@@ -136,7 +137,7 @@ function renderSide() {
     <nav>
       <a class="${is('dashboard')}" href="#/dashboard">${icon('home')} Dashboard</a>
       <a class="${is('documents', 'doc', 'new', 'edit')}" href="#/documents/all">${icon('doc')} Documents</a>
-      <a class="${is('stock')}" href="#/stock">${icon('car')} Stock</a>
+      <a class="${is('stock')}" href="#/stock">${icon('box')} Stock</a>
       <a class="${is('customers')}" href="#/customers">${icon('users')} Customers</a>
       <a class="${is('settings')}" href="#/settings">${icon('gear')} Settings</a>
     </nav>
@@ -172,7 +173,7 @@ function route() {
   else if (page === 'customers') viewCustomers();
   else if (page === 'settings') viewSettings();
   else viewDashboard();
-  if (!db.settings.setupDone) setupModal();
+  if (!db.settings.setupDone) { if (Sync.status().signedIn) setupModal(); else welcomeModal(); }
 }
 
 /* ---------- dashboard ---------- */
@@ -224,6 +225,7 @@ function viewDashboard() {
     <div class="page-head">
       <div><div class="eyebrow">${fmtDate(today())}</div><h1>${hello}</h1></div>
     </div>
+    ${Sync.status().signedIn ? '' : `<section class="card pad sync-nudge"><div><b>Sync is off on this device.</b><p class="hint">Sign in to keep this computer and your phone in step, with an online copy of everything.</p></div><button class="btn primary" data-act="signin-modal">Sign in</button></section>`}
     <div class="stats">
       <div class="stat stat-hero"><span>Sales this month</span><b>${money(months[5].val)}</b><i>${inv.filter((d) => d.date.startsWith(month)).length} invoice(s) · net of refunds</i></div>
       <div class="stat"><span>Owed to you</span><b>${money(owed)}</b><i>${inv.filter((d) => outstanding(d) > 0).length} unpaid invoice(s)</i></div>
@@ -261,7 +263,7 @@ function viewDocuments(type) {
   const tabs = [['all', 'All'], ['invoice', 'Invoices'], ['quote', 'Quotations'], ['refund', 'Refunds']];
   view.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Records</div><h1>Documents</h1></div>
-      <input class="search" id="doc-search" type="search" placeholder="Search number, customer, vehicle, VIN, reg…" value="${esc(listQuery)}">
+      <input class="search" id="doc-search" type="search" placeholder="Search number, customer, item or any detail…" value="${esc(listQuery)}">
     </div>
     <div class="tabs">${tabs.map(([k, l]) => `<a class="${k === type ? 'on' : ''}" href="#/documents/${k}">${l}<i>${k === 'all' ? db.docs.length : db.docs.filter((d) => d.type === k).length}</i></a>`).join('')}</div>
     <section class="card" id="doc-list"></section>`;
@@ -373,7 +375,7 @@ function viewEditor() {
           <h3>Items</h3>
           <div id="lines"></div>
           <div class="addrow">
-            ${db.products.length && d.type !== 'refund' ? `<button class="btn" data-act="pick-stock">${icon('car')} From stock</button>` : ''}
+            ${db.products.length && d.type !== 'refund' ? `<button class="btn" data-act="pick-stock">${icon('box')} From stock</button>` : ''}
             <button class="btn" data-act="add-line">${icon('plus')} Add item</button>
           </div>
         </section>
@@ -437,12 +439,12 @@ function renderLines() {
         </div></div>`;
     }
     const dets = (it.details || []).map((x, j) => `<div class="det-row">
-        <input data-f="${p}.details.${j}.label" value="${esc(x.label)}" placeholder="e.g. VIN" list="detail-hints" aria-label="Detail name">
+        <input data-f="${p}.details.${j}.label" value="${esc(x.label)}" placeholder="e.g. Serial no" list="detail-hints" aria-label="Detail name">
         <input data-f="${p}.details.${j}.value" value="${esc(x.value)}" placeholder="Value" aria-label="Detail value">
         <button type="button" class="icon-btn" title="Remove detail" data-act="del-detail" data-i="${i}" data-j="${j}">${icon('x')}</button></div>`).join('');
     return `<div class="line">${head}
       <div class="grid g4">
-        ${f('Description', `${p}.desc`, { cls: 'span4', area: 1, ph: 'What is being sold — e.g. 2014 BMW F20 116i Auto, or Tow bar' })}
+        ${f('Description', `${p}.desc`, { cls: 'span4', area: 1, ph: 'What you are selling or charging for' })}
         <div class="fld span4"><span>Details (printed under the description)</span>${dets}<button type="button" class="btn sm ghost det-add" data-act="add-detail" data-i="${i}">${icon('plus')} Add detail</button></div>
         ${f('Qty', `${p}.qty`, { num: true, keepZero: true })}
         ${f('Unit price', `${p}.price`, { num: true, ph: '0.00' })}
@@ -524,7 +526,7 @@ function viewItems() {
         && (!q || JSON.stringify([x.name, x.code, x.details, x.notes]).toLowerCase().includes(q)))
       .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
     $('#item-list').innerHTML = !all.length
-      ? `<div class="empty"><b>Nothing in stock yet.</b><p>Add anything you sell — a vehicle, tyres, a tow bar, a service. Give it a name, a price and how many you have, plus any details you like (VIN, mileage, size…). Then pick it onto an invoice in one tap.</p><button class="btn primary" data-act="item-edit">${icon('plus')} Add item</button></div>`
+      ? `<div class="empty"><b>Nothing in stock yet.</b><p>Add anything you sell — products, parts, vehicles or services. Give it a name, a price and how many you have, plus any details you like (serial no, size, colour…). Then pick it onto an invoice in one tap.</p><button class="btn primary" data-act="item-edit">${icon('plus')} Add item</button></div>`
       : !list.length ? `<div class="empty"><b>${q ? 'No matches.' : stockFilter === 'stock' ? 'Nothing in stock.' : 'Nothing here.'}</b><p>${q ? 'Try a different search.' : 'Switch tabs to see the rest.'}</p></div>`
       : `<table class="tbl tbl-items"><thead><tr><th>Item</th><th class="r">On hand</th><th class="r">Cost</th><th class="r">Price</th><th class="r">Value</th><th></th></tr></thead><tbody>
         ${list.map((x) => {
@@ -546,7 +548,7 @@ function viewItems() {
 }
 
 function detailRow(d = {}) {
-  return `<div class="det-row"><input data-dl value="${esc(d.label || '')}" placeholder="e.g. VIN" list="detail-hints" aria-label="Detail name"><input data-dv value="${esc(d.value || '')}" placeholder="Value" aria-label="Detail value"><button type="button" class="icon-btn" title="Remove detail" data-act="modal-del-detail">${icon('x')}</button></div>`;
+  return `<div class="det-row"><input data-dl value="${esc(d.label || '')}" placeholder="e.g. Serial no" list="detail-hints" aria-label="Detail name"><input data-dv value="${esc(d.value || '')}" placeholder="Value" aria-label="Detail value"><button type="button" class="icon-btn" title="Remove detail" data-act="modal-del-detail">${icon('x')}</button></div>`;
 }
 
 function itemModal(id) {
@@ -554,12 +556,12 @@ function itemModal(id) {
   const f = (l, k, o) => fld(l, 'name', k, x[k], o);
   modal(id ? 'Edit item' : 'Add item', `
     <div class="grid g4">
-      ${f('Name', 'name', { cls: 'span4', req: true, ph: 'e.g. 2014 BMW F20 116i Auto, or Tow bar — Hilux' })}
+      ${f('Name', 'name', { cls: 'span4', req: true, ph: 'What it is — a product, part, vehicle or service' })}
       <div class="fld span4"><span>Details — add whatever you need (printed on the invoice)</span><div id="det-list">${(x.details || []).map(detailRow).join('')}</div>
         <button type="button" class="btn sm ghost det-add" data-act="modal-add-detail">${icon('plus')} Add detail</button></div>
       ${fld(id ? 'On hand now' : 'How many do you have?', 'name', 'onHand', x.onHand, { num: true, keepZero: true })}
       ${f('Cost each (private)', 'cost', { num: true })}${f('Selling price', 'price', { num: true })}${f('Warn when down to', 'low', { num: true, ph: 'Off' })}
-      ${f('Code / stock no (optional)', 'code')}${f('Extra note (optional, printed)', 'notes', { cls: 'span3', ph: 'Service history, condition, warranty…' })}
+      ${f('Code / stock no (optional)', 'code')}${f('Extra note (optional, printed)', 'notes', { cls: 'span3', ph: 'Condition, warranty, anything else to print' })}
     </div>
     <p class="hint">Cost is private — it never appears on a quotation or invoice.${id ? ' Changing "On hand now" corrects the count, for example after a stock-take.' : ''}</p>
     ${id ? `<button type="button" class="btn danger" data-act="item-del" data-id="${id}">Remove from stock</button>` : ''}`,
@@ -684,7 +686,6 @@ function viewSettings() {
           <div class="fld"><span>Pricing</span><label class="check"><input type="checkbox" data-s="tax.inclusive" ${s.tax.inclusive ? 'checked' : ''}> Prices include tax</label></div>
           ${f('Invoice due (days)', 'dueDays', { num: true, keepZero: true })}
           ${f('Quote valid (days)', 'validDays', { num: true, keepZero: true })}
-          ${f('Distance unit', 'distanceUnit', { options: ['km', 'mi'] })}
         </div></section>
 
         <section class="card pad"><h3>Banking details</h3>
@@ -820,7 +821,7 @@ function newPasswordModal(first) {
   (data) => {
     if (data.p1.length < 10) { toast('Use at least 10 characters'); return false; }
     if (data.p1 !== data.p2) { toast('The two passwords do not match'); return false; }
-    Sync.setPassword(data.p1).then(() => { closeModal(); toast('Password saved'); }).catch((e) => toast(e instanceof TypeError ? 'No internet connection' : e.message));
+    Sync.setPassword(data.p1).then(() => { closeModal(); toast('Password saved'); if (!db.settings.setupDone) route(); }).catch((e) => toast(e instanceof TypeError ? 'No internet connection' : e.message));
     return false;
   }, { submit: 'Save password' });
   // the compulsory version has no way out except choosing a password
@@ -915,11 +916,23 @@ function onSyncApplied() {
   route();
 }
 
+/* A fresh device opens on sign-in, so the records are the same on every computer and phone. */
+function welcomeModal() {
+  modal(`Welcome to ${db.settings.company.name || 'your point of sale'}`, `
+    <p class="hint">Sign in with your email and password. Your invoices, quotations, stock and letterhead are kept in sync across your computer and phone.</p>
+    <div class="grid g2">${fld('Email', 'name', 'email', '', { type: 'email', req: true })}${fld('Password', 'name', 'password', '', { type: 'password', req: true })}</div>
+    <p class="hint">Forgot your password? Ask the person who set up the app for a new temporary one.</p>
+    <p class="hint"><a class="link" href="#" data-act="local-setup">Use without an account (this device only, no sync)</a></p>`,
+  (data) => { cloudAuth(data.email, data.password, $('#modal-root .btn.primary')); return false; }, { submit: 'Sign in' });
+  // this first screen can only be left by signing in or choosing this-device-only
+  $$('#modal-root [data-act="close-modal"]').forEach((el) => { el.hidden = true; el.dataset.act = ''; });
+}
+
 function setupModal() {
   const s = db.settings;
   modal('Welcome — let\'s set up your letterhead', `
     <p class="hint">Two minutes now, and every invoice, quotation and refund comes out on your letterhead. You can change all of this later in Settings.</p>
-    <p class="hint">Already using it on another device? <a class="link" href="#" data-act="signin-modal">Sign in to bring your records here</a>.</p>
+    ${Sync.status().signedIn ? '' : '<p class="hint">Have an account? <a class="link" href="#" data-act="signin-modal">Sign in instead to sync your records</a>.</p>'}
     <div class="grid g2">
       ${fld('Company name', 'name', 'name', s.company.name, { req: true })}
       ${fld('Phone', 'name', 'phone', s.company.phone)}
@@ -1056,6 +1069,7 @@ const ACT = {
   'logo-clear': () => { db.settings.logo = ''; saveDb(); route(); },
   export: () => exportBackup(),
   'signin-modal': (t, e) => { e.preventDefault(); signInModal(); },
+  'local-setup': (t, e) => { e.preventDefault(); setupModal(); },
   'cloud-in': (t) => cloudAuth($('#cloud-email').value, $('#cloud-pass').value, t),
   'sync-now': () => { Sync.run(); toast('Syncing…'); },
   'new-pass': () => newPasswordModal(),

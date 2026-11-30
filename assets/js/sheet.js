@@ -166,8 +166,8 @@ function sampleDoc() {
   d.number = peekNumber('invoice');
   d.customer = { name: 'Sample Customer', phone: '000 000 0000', email: 'customer@example.com', address: '12 Example Street\nYour City', idNo: '', taxNo: '' };
   d.items = [
-    { id: 'a', kind: 'vehicle', vehicle: { make: 'Toyota', model: 'Hilux 2.8 GD-6 Double Cab', year: '2021', colour: 'White', vin: 'AHTKB3CD502600000', reg: 'ABC 123', mileage: '84500', engineNo: '1GD0000000' }, desc: 'Full service history, two keys', qty: 1, price: 465000, discount: 5000 },
-    { id: 'b', kind: 'general', desc: 'Licence & registration', qty: 1, price: 2500, discount: 0 },
+    { id: 'a', kind: 'general', desc: 'Sample product', details: [{ label: 'Serial no', value: 'SN-104552' }, { label: 'Colour', value: 'Black' }], qty: 2, price: 4500, discount: 0 },
+    { id: 'b', kind: 'general', desc: 'Delivery and installation', details: [], qty: 1, price: 850, discount: 0 },
   ];
   return d;
 }

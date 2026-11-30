@@ -15,7 +15,7 @@ function defaultData() {
   return {
     settings: {
       setupDone: false,
-      company: { name: 'NN Trading', tagline: 'Vehicle sales & general trading', address: '', phone: '', email: '', website: '', regNo: '', taxNo: '' },
+      company: { name: 'NN Trading', tagline: '', address: '', phone: '', email: '', website: '', regNo: '', taxNo: '' },
       logo: '',
       accent: '#0f4d3a',
       letterhead: 'slim',
@@ -23,8 +23,8 @@ function defaultData() {
       tax: { name: 'VAT', rate: 15, inclusive: true },
       bank: '',
       terms: {
-        invoice: 'Vehicles are sold as is unless otherwise agreed in writing. Ownership passes only once payment has been received in full.',
-        quote: 'This quotation is subject to the vehicle or goods still being available. Prices are valid until the date shown above.',
+        invoice: 'Goods are sold as is unless otherwise agreed in writing. Ownership passes only once payment has been received in full.',
+        quote: 'This quotation is subject to availability. Prices are valid until the date shown above.',
         refund: 'This credit note confirms the refund described above.',
       },
       numbering: { invoice: { prefix: 'INV-', next: 1 }, quote: { prefix: 'QUO-', next: 1 }, refund: { prefix: 'CRN-', next: 1 } },
@@ -63,9 +63,19 @@ function loadDb() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) db = mergeDeep(defaultData(), JSON.parse(raw));
+    generalWording(db.settings);
   } catch (e) {
     console.error('Could not read saved data', e);
   }
+}
+
+/* Earlier versions defaulted to vehicle-specific wording. Swap it for the general wording,
+   but only where it was never changed by hand. */
+function generalWording(st) {
+  const t = st.terms || {};
+  if (t.invoice === 'Vehicles are sold as is unless otherwise agreed in writing. Ownership passes only once payment has been received in full.') t.invoice = 'Goods are sold as is unless otherwise agreed in writing. Ownership passes only once payment has been received in full.';
+  if (t.quote === 'This quotation is subject to the vehicle or goods still being available. Prices are valid until the date shown above.') t.quote = 'This quotation is subject to availability. Prices are valid until the date shown above.';
+  if (st.company && st.company.tagline === 'Vehicle sales & general trading') st.company.tagline = '';
 }
 
 function saveDb(fromSync) {

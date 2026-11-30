@@ -1,7 +1,7 @@
 'use strict';
 /* NN Trading POS — optional cloud sync (Supabase).
    The app always works from this device's own copy. When signed in, every document,
-   customer, vehicle and the settings are mirrored to the cloud and to other devices
+   customer, stock item and the settings are mirrored to the cloud and to other devices
    signed in with the same account. The key below is a publishable key: it only
    grants what the database's row-level security allows a signed-in user. */
 
@@ -46,7 +46,7 @@ const Sync = (() => {
   }
   function applyRemote(row) {
     if (row.kind === 'settings') {
-      if (!row.deleted) db.settings = mergeDeep(defaultData().settings, row.data);
+      if (!row.deleted) { db.settings = mergeDeep(defaultData().settings, row.data); generalWording(db.settings); }
       return;
     }
     const list = db[LISTS[row.kind]];
