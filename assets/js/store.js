@@ -168,6 +168,45 @@ function refundsFor(docId) {
   return db.docs.filter((x) => x.type === 'refund' && x.refOf === docId);
 }
 
+/* ---------- gross profit (private: never printed) ----------
+   Everything is excluding VAT: selling price less cost. A line's selling value carries its share of
+   any overall discount. A line with no cost entered is left out of GP rather than counted as free. */
+function lineQty(it) { return it.kind === 'vehicle' ? 1 : num(it.qty); }
+
+/* cost of a whole line, or null when no cost is known */
+function lineCost(it) {
+  let each = it.cost;
+  if ((each === undefined || each === '' || each === null) && it.productId) {
+    const prod = db.products.find((x) => x.id === it.productId);
+    if (prod && num(prod.cost) > 0) each = prod.cost;
+  }
+  if (each === undefined || each === '' || each === null) return null;
+  return round2(lineQty(it) * num(each));
+}
+
+function docProfit(d) {
+  const c = calcDoc(d);
+  const share = c.itemsTotal ? c.net / c.itemsTotal : 0;
+  const vat = c.rate > 0 && d.taxInclusive ? 1 + c.rate / 100 : 1;
+  const lines = d.items.map((it, i) => {
+    const sales = round2((c.lines[i] * share) / vat);
+    const cost = lineCost(it);
+    return { it, sales, cost, gp: cost === null ? null : round2(sales - cost) };
+  });
+  const known = lines.filter((l) => l.cost !== null);
+  const sales = round2(lines.reduce((a, l) => a + l.sales, 0));
+  const covered = round2(known.reduce((a, l) => a + l.sales, 0));
+  const cost = round2(known.reduce((a, l) => a + l.cost, 0));
+  const gp = round2(covered - cost);
+  return { lines, sales, covered, cost, gp, missing: lines.length - known.length, ...gpRatios(gp, covered, cost) };
+}
+
+/* GP margin = GP / selling price; markup = GP / cost */
+function gpRatios(gp, sales, cost) {
+  return { margin: sales > 0 ? (gp / sales) * 100 : null, markup: cost > 0 ? (gp / cost) * 100 : null };
+}
+const pct = (x) => (x === null || !isFinite(x) ? '—' : `${x.toFixed(1)}%`);
+
 /* status: { key, label } */
 function docStatus(d) {
   const c = calcDoc(d);

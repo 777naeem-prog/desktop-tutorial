@@ -32,6 +32,7 @@ const ICON = {
   print: '<path d="M7 8V3.500h10V8"/><path d="M5 17H3.500V8.500h17V17H19"/><path d="M7 14h10v6.500H7z"/>',
   back: '<path d="M14 6l-6 6 6 6"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  chart: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V7M17 16v-8"/>',
   trash: '<path d="M4.5 7h15M10 11v6M14 11v6"/><path d="M6.5 7l.8 12.5h9.4L17.5 7M9.5 7V4.5h5V7"/>',
 };
 const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
@@ -105,12 +106,12 @@ const plate = (d) => `<span class="plate plate-${d.type}">${esc(d.number)}</span
 /* generic form field. attr is `data-f` (editor draft), `data-s` (settings) or `name` (modals) */
 function fld(label, attr, key, value, o = {}) {
   const a = `${attr}="${esc(key)}"`;
-  const common = `${a} ${o.num ? 'data-num type="number" step="any" min="0"' : `type="${o.type || 'text'}"`} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''} ${o.list ? `list="${o.list}"` : ''} ${o.req ? 'required' : ''}`;
+  const common = `${a} ${o.optnum ? 'data-optnum type="number" step="any" min="0" inputmode="decimal"' : o.num ? 'data-num type="number" step="any" min="0"' : `type="${o.type || 'text'}"`} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''} ${o.list ? `list="${o.list}"` : ''} ${o.req ? 'required' : ''}`;
   const input = o.area
     ? `<textarea ${a} rows="${o.area}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>${esc(value)}</textarea>`
     : o.options
       ? `<select ${a}>${o.options.map((x) => `<option ${x === value ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
-      : `<input ${common} value="${esc(o.num && !num(value) && !o.keepZero ? '' : value)}">`;
+      : `<input ${common} value="${esc(o.optnum ? (value === undefined || value === null ? '' : value) : o.num && !num(value) && !o.keepZero ? '' : value)}">`;
   return `<label class="fld ${o.cls || ''}"><span>${esc(label)}</span>${input}</label>`;
 }
 
@@ -140,6 +141,7 @@ function renderSide() {
       <a class="${is('documents', 'doc', 'new', 'edit')}" href="#/documents/all">${icon('doc')} Documents</a>
       <a class="${is('stock')}" href="#/stock">${icon('box')} Stock</a>
       <a class="${is('customers')}" href="#/customers">${icon('users')} Customers</a>
+      <a class="${is('reports')}" href="#/reports">${icon('chart')} Reports</a>
       <a class="${is('settings')}" href="#/settings">${icon('gear')} Settings</a>
     </nav>
     <a class="side-foot" href="#/settings"><span class="dot ${(sy.signedIn ? sy.ok : s.lastBackup) ? 'ok' : ''}"></span><span id="side-status">${esc(lastB)}</span></a>`;
@@ -172,6 +174,7 @@ function route() {
   }
   else if (page === 'stock') viewItems();
   else if (page === 'customers') viewCustomers();
+  else if (page === 'reports') viewReports();
   else if (page === 'settings') viewSettings();
   else viewDashboard();
   if (!db.settings.setupDone) { if (Sync.status().signedIn) setupModal(); else welcomeModal(); }
@@ -191,18 +194,7 @@ function viewDashboard() {
   const openQ = db.docs.filter((d) => d.type === 'quote' && docStatus(d).label === 'Open');
   const inStock = db.products.filter((x) => x.onHand > 0);
   const units = inStock.reduce((a, x) => a + x.onHand, 0);
-  // profit on stock items sold this month: what they sold for, less what they cost (refunds reverse it)
-  let margin = 0, marginUnits = 0;
-  for (const d of db.docs) {
-    if ((d.type !== 'invoice' && d.type !== 'refund') || !d.date.startsWith(month)) continue;
-    for (const it of d.items) {
-      const prod = it.productId && db.products.find((x) => x.id === it.productId);
-      if (!prod || !num(prod.cost)) continue;
-      const q = it.kind === 'vehicle' ? 1 : num(it.qty);
-      const m = lineTotal(it) - q * num(prod.cost);
-      margin += d.type === 'invoice' ? m : -m; marginUnits++;
-    }
-  }
+  const gpMonth = profitReport(month + '-01', month + '-31');
 
   const months = [];
   const now = new Date();
@@ -229,9 +221,10 @@ function viewDashboard() {
     ${Sync.status().signedIn ? '' : `<section class="card pad sync-nudge"><div><b>Sync is off on this device.</b><p class="hint">Sign in to keep this computer and your phone in step, with an online copy of everything.</p></div><button class="btn primary" data-act="signin-modal">Sign in</button></section>`}
     <div class="stats">
       <div class="stat stat-hero"><span>Sales this month</span><b>${money(months[5].val)}</b><i>${inv.filter((d) => d.date.startsWith(month)).length} invoice(s) · net of refunds</i></div>
+      <div class="stat"><span>Gross profit this month</span><b>${money(gpMonth.gp)}</b><i>${pct(gpMonth.margin)} margin · ${pct(gpMonth.markup)} markup${gpMonth.missing ? ` · ${gpMonth.missing} line(s) without cost` : ''}</i></div>
       <div class="stat"><span>Owed to you</span><b>${money(owed)}</b><i>${inv.filter((d) => outstanding(d) > 0).length} unpaid invoice(s)</i></div>
       <div class="stat"><span>Open quotations</span><b>${money(openQ.reduce((a, d) => a + calcDoc(d).total, 0))}</b><i>${openQ.length} waiting on customers</i></div>
-      <div class="stat"><span>Items in stock</span><b>${units}</b><i>${money(inStock.reduce((a, x) => a + x.onHand * num(x.price), 0))} at selling price${marginUnits ? ` · ${money(margin)} profit this month` : ''}</i></div>
+      <div class="stat"><span>Items in stock</span><b>${units}</b><i>${money(inStock.reduce((a, x) => a + x.onHand * num(x.price), 0))} at selling price</i></div>
     </div>
     <div class="dash-grid">
       <section class="card">
@@ -321,6 +314,7 @@ function viewDoc(id) {
           ${d.payments.length ? d.payments.map((p, i) => `<div class="payrow"><span><b>${money(num(p.amount))}</b><i>${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}</i></span><button class="icon-btn" title="Remove payment" data-act="del-pay" data-id="${d.id}" data-i="${i}">${icon('x')}</button></div>`).join('') : '<p class="quiet">No payments recorded yet.</p>'}
           ${outstanding(d) > 0 ? `<button class="btn block" data-act="pay-full" data-id="${d.id}">Mark paid in full</button>` : ''}
         </section>` : ''}
+        ${d.type !== 'refund' ? `<section class="card pad gp-card">${gpCard(docProfit(d), 'Profit')}</section>` : ''}
         ${links.length ? `<section class="card pad"><h3>Linked</h3>${links.map(([x, l]) => `<a class="linkrow" href="#/doc/${x.id}"><i>${l}</i>${plate(x)}</a>`).join('')}</section>` : ''}
       </aside>
     </div>`;
@@ -381,13 +375,15 @@ function viewEditor() {
           </div>
         </section>
 
+        <section class="card pad gp-card" id="gp-card"></section>
+
         <section class="card pad">
           <h3>Details</h3>
           <div class="grid g3">
             ${f('Number', 'number')}
             ${f('Date', 'date', { type: 'date' })}
             ${T.dateLabel ? f(T.dateLabel, 'dueDate', { type: 'date' }) : f('Against invoice', 'refNumber')}
-            ${f('Reference', 'reference', { ph: 'e.g. F20 White 2014' })}
+            ${f('Reference', 'reference', { ph: 'e.g. order or job number' })}
             ${f('Overall discount', 'discount', { num: true, ph: '0.00' })}
             ${f(`${s.tax.name || 'Tax'} rate %`, 'taxRate', { num: true, ph: '0' })}
             <div class="fld span4 checks"><span>${esc(s.tax.name || 'Tax')}</span>
@@ -451,13 +447,35 @@ function renderLines() {
         ${f('Unit price', `${p}.price`, { num: true, ph: '0.00' })}
         ${f('Discount', `${p}.discount`, { num: true, ph: '0.00' })}
         <div class="fld"><span>Amount</span><output data-line="${i}"></output></div>
+        ${f('Cost each (private)', `${p}.cost`, { optnum: true, ph: 'excl. VAT · not printed' })}
+        <div class="fld span3 gp-line"><span>Line profit — private</span><output data-gp="${i}"></output></div>
       </div></div>`;
   }).join('') || '<p class="quiet">No items yet. Add one below, or pick one from stock.</p>';
   if (!$('#detail-hints')) document.body.insertAdjacentHTML('beforeend', `<datalist id="detail-hints">${DETAIL_HINTS.map((h) => `<option value="${h}">`).join('')}</datalist>`);
 }
 
+function gpCard(pr, title) {
+  return `<h3>${title} <span class="private">Private — never printed</span></h3>
+    <div class="gp-grid">
+      <div><span>Selling, excl. VAT</span><b>${money(pr.sales)}</b></div>
+      <div><span>Cost</span><b>${money(pr.cost)}</b></div>
+      <div><span>Gross profit</span><b class="${pr.gp < 0 ? 'neg' : 'pos'}">${money(pr.gp)}</b></div>
+      <div><span>GP margin</span><b>${pct(pr.margin)}</b></div>
+      <div><span>Markup</span><b>${pct(pr.markup)}</b></div>
+    </div>
+    ${pr.missing ? `<p class="hint">${pr.missing} line(s) have no cost yet, so they are left out of GP. Add a cost on each line to include them.</p>` : ''}`;
+}
+
 function refreshEditor() {
   const c = calcDoc(draft);
+  const pr = docProfit(draft);
+  const card = $('#gp-card');
+  if (card) card.innerHTML = gpCard(pr, 'Profit');
+  $$('[data-gp]').forEach((o) => {
+    const l = pr.lines[+o.dataset.gp];
+    o.innerHTML = !l || l.cost === null ? '<span class="dim">Enter a cost to see the profit</span>'
+      : `<b class="${l.gp < 0 ? 'neg' : 'pos'}">${money(l.gp)}</b> <span class="dim">· ${pct(gpRatios(l.gp, l.sales, l.cost).margin)} margin · ${pct(gpRatios(l.gp, l.sales, l.cost).markup)} markup</span>`;
+  });
   $('#ed-total').textContent = money(c.total);
   $$('[data-line]').forEach((o) => { o.textContent = money(c.lines[+o.dataset.line] || 0); });
   setPreview(renderSheet(draft));
@@ -561,7 +579,7 @@ function itemModal(id) {
       <div class="fld span4"><span>Details — add whatever you need (printed on the invoice)</span><div id="det-list">${(x.details || []).map(detailRow).join('')}</div>
         <button type="button" class="btn sm ghost det-add" data-act="modal-add-detail">${icon('plus')} Add detail</button></div>
       ${fld(id ? 'On hand now' : 'How many do you have?', 'name', 'onHand', x.onHand, { num: true, keepZero: true })}
-      ${f('Cost each (private)', 'cost', { num: true })}${f('Selling price', 'price', { num: true })}${f('Warn when down to', 'low', { num: true, ph: 'Off' })}
+      ${f('Cost each, excl. VAT (private)', 'cost', { num: true })}${f('Selling price', 'price', { num: true })}${f('Warn when down to', 'low', { num: true, ph: 'Off' })}
       ${f('Code / stock no (optional)', 'code')}${f('Extra note (optional, printed)', 'notes', { cls: 'span3', ph: 'Condition, warranty, anything else to print' })}
     </div>
     <p class="hint">Cost is private — it never appears on a quotation or invoice.${id ? ' Changing "On hand now" corrects the count, for example after a stock-take.' : ''}</p>
@@ -594,7 +612,7 @@ function receiveModal(id) {
 }
 
 function productLine(p) {
-  return { id: uid(), kind: 'general', productId: p.id, desc: p.name + (p.notes ? '\n' + p.notes : ''), details: structuredClone(p.details || []), qty: 1, price: num(p.price), discount: 0 };
+  return { id: uid(), kind: 'general', productId: p.id, desc: p.name + (p.notes ? '\n' + p.notes : ''), details: structuredClone(p.details || []), qty: 1, price: num(p.price), cost: num(p.cost) > 0 ? num(p.cost) : '', discount: 0 };
 }
 
 /* ---------- customers ---------- */
@@ -639,6 +657,102 @@ function customerModal(id) {
     if (id) Object.assign(c, data); else db.customers.push({ id: uid(), ...data });
     saveDb(); route();
   });
+}
+
+/* ---------- reports ---------- */
+/* Invoices count as sales, refunds take sales and cost back off; quotations are shown separately. */
+function profitReport(from, to) {
+  const inRange = (d) => (!from || d.date >= from) && (!to || d.date <= to);
+  const r = { sales: 0, covered: 0, cost: 0, gp: 0, vat: 0, invoices: 0, refunds: 0, missing: 0, months: {}, items: {}, customers: {}, rows: [], quotes: { n: 0, sales: 0, covered: 0, cost: 0, gp: 0 } };
+  const bump = (map, key, name, l, sign) => {
+    const x = map[key] || (map[key] = { name, qty: 0, sales: 0, covered: 0, cost: 0, gp: 0, known: 0 });
+    x.qty += sign * lineQty(l.it); x.sales += sign * l.sales;
+    if (l.cost !== null) { x.known++; x.covered += sign * l.sales; x.cost += sign * l.cost; x.gp += sign * l.gp; }
+  };
+  for (const d of db.docs) {
+    if (!inRange(d)) continue;
+    const pr = docProfit(d);
+    if (d.type === 'quote') {
+      if (docStatus(d).label === 'Open') { r.quotes.n++; r.quotes.sales += pr.sales; r.quotes.covered += pr.covered; r.quotes.cost += pr.cost; r.quotes.gp += pr.gp; }
+      continue;
+    }
+    const sign = d.type === 'refund' ? -1 : 1;
+    if (sign > 0) r.invoices++; else r.refunds++;
+    r.sales += sign * pr.sales; r.covered += sign * pr.covered; r.cost += sign * pr.cost; r.gp += sign * pr.gp;
+    r.vat += sign * calcDoc(d).tax; r.missing += pr.missing;
+    const m = d.date.slice(0, 7);
+    const mm = r.months[m] || (r.months[m] = { sales: 0, covered: 0, cost: 0, gp: 0, known: 0 });
+    mm.known += pr.lines.length - pr.missing;
+    mm.sales += sign * pr.sales; mm.covered += sign * pr.covered; mm.cost += sign * pr.cost; mm.gp += sign * pr.gp;
+    for (const l of pr.lines) {
+      const name = itemTitle(l.it).split('\n')[0];
+      bump(r.items, l.it.productId || name.trim().toLowerCase(), name, l, sign);
+      bump(r.customers, d.customerId || (d.customer.name || '').trim().toLowerCase(), d.customer.name || '—', l, sign);
+      r.rows.push([d.date, DOC_TYPES[d.type].label, d.number, d.customer.name || '', name, sign * lineQty(l.it), sign * l.sales, l.cost === null ? '' : sign * l.cost, l.gp === null ? '' : sign * l.gp]);
+    }
+  }
+  Object.assign(r, gpRatios(r.gp, r.covered, r.cost));
+  return r;
+}
+
+let reportRange = 'month';
+let reportFrom = '', reportTo = '';
+function reportDates() {
+  const t = today(), y = +t.slice(0, 4), m = +t.slice(5, 7);
+  const ym = (yy, mo) => { const dt = new Date(yy, mo - 1, 1); return localISO(dt).slice(0, 7); };
+  const last = (key) => localISO(new Date(+key.slice(0, 4), +key.slice(5, 7), 0));
+  switch (reportRange) {
+    case 'month': return [t.slice(0, 7) + '-01', t];
+    case 'lastmonth': { const k = ym(y, m - 1); return [k + '-01', last(k)]; }
+    case 'year': return [`${y}-01-01`, t];
+    case '12m': return [ym(y, m - 11) + '-01', t];
+    case 'all': return ['', ''];
+    default: return [reportFrom, reportTo];
+  }
+}
+
+function viewReports() {
+  const [from, to] = reportDates();
+  const r = profitReport(from, to);
+  const ranges = [['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['12m', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom']];
+  const row = (name, x, extra = '') => `<tr><td class="who"><b>${esc(name)}</b>${extra}</td><td class="r">${money(x.sales)}</td><td class="r">${x.known ? money(x.cost) : '—'}</td><td class="r">${x.known ? `<b class="${x.gp < 0 ? 'neg' : ''}">${money(x.gp)}</b>` : '<span class="dim">no cost</span>'}</td><td class="r">${pct(gpRatios(x.gp, x.covered, x.cost).margin)}</td><td class="r">${pct(gpRatios(x.gp, x.covered, x.cost).markup)}</td></tr>`;
+  const head = (first) => `<thead><tr><th>${first}</th><th class="r">Sales excl. VAT</th><th class="r">Cost</th><th class="r">GP</th><th class="r">GP %</th><th class="r">Markup</th></tr></thead>`;
+  const months = Object.keys(r.months).sort().reverse();
+  const items = Object.values(r.items).sort((a, b) => b.gp - a.gp || b.sales - a.sales);
+  const custs = Object.values(r.customers).sort((a, b) => b.sales - a.sales);
+  const empty = !r.invoices && !r.refunds;
+  view.innerHTML = `
+    <div class="page-head"><div><div class="eyebrow">Private — for you, never printed</div><h1>Reports</h1></div>
+      <button class="btn" data-act="report-csv" ${empty ? 'disabled' : ''}>Download for Excel</button></div>
+    <div class="item-bar"><div class="tabs">${ranges.map(([k, l]) => `<a href="#/reports" data-act="report-range" data-k="${k}" class="${k === reportRange ? 'on' : ''}">${l}</a>`).join('')}</div>
+      ${reportRange === 'custom' ? `<label class="fld inline"><span>From</span><input type="date" id="rep-from" value="${esc(reportFrom)}"></label><label class="fld inline"><span>To</span><input type="date" id="rep-to" value="${esc(reportTo)}"></label>` : `<span class="dim">${from ? `${fmtDate(from)} – ${fmtDate(to)}` : 'Everything so far'}</span>`}</div>
+    <div class="stats stats-6">
+      <div class="stat stat-hero"><span>Gross profit</span><b>${money(r.gp)}</b><i>${pct(r.margin)} margin · ${pct(r.markup)} markup</i></div>
+      <div class="stat"><span>Sales, excl. VAT</span><b>${money(r.sales)}</b><i>${r.invoices} invoice(s)${r.refunds ? ` · ${r.refunds} refund(s)` : ''}</i></div>
+      <div class="stat"><span>Cost of sales</span><b>${money(r.cost)}</b><i>${r.invoices ? `average sale ${money(r.sales / Math.max(1, r.invoices))}` : '&nbsp;'}</i></div>
+      <div class="stat"><span>${esc(db.settings.tax.name || 'VAT')} on sales</span><b>${money(r.vat)}</b><i>collected on invoices, less refunds</i></div>
+    </div>
+    ${r.missing ? `<p class="hint warn-line">${r.missing} invoice line(s) in this period have no cost, so they are left out of GP, margin and markup. Edit those invoices and add a cost to include them.</p>` : ''}
+    ${empty ? `<section class="card"><div class="empty"><b>No sales in this period.</b><p>Reports fill in as you invoice. Add a cost to each line (it is never printed) to see GP and markup.</p></div></section>` : `
+    <div class="report-grid">
+      <section class="card"><div class="card-head"><h3>By month</h3></div><table class="tbl tbl-rep">${head('Month')}<tbody>${months.map((k) => row(`${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`, r.months[k])).join('')}</tbody></table></section>
+      <section class="card"><div class="card-head"><h3>By item</h3><span class="dim">best GP first</span></div><table class="tbl tbl-rep">${head('Item')}<tbody>${items.slice(0, 25).map((x) => row(x.name, x, `<span>${x.qty} sold</span>`)).join('')}</tbody></table></section>
+      <section class="card"><div class="card-head"><h3>By customer</h3><span class="dim">biggest first</span></div><table class="tbl tbl-rep">${head('Customer')}<tbody>${custs.slice(0, 25).map((x) => row(x.name, x)).join('')}</tbody></table></section>
+    </div>`}
+    ${r.quotes.n ? `<section class="card pad quotes-gp"><h3>Open quotations in this period</h3><p>${r.quotes.n} quote(s) worth <b>${money(r.quotes.sales)}</b> excl. VAT, with <b>${money(r.quotes.gp)}</b> potential GP (${pct(gpRatios(r.quotes.gp, r.quotes.covered, r.quotes.cost).margin)} margin) if they are accepted.</p></section>` : ''}`;
+  const rf = $('#rep-from'), rt = $('#rep-to');
+  if (rf) rf.addEventListener('change', () => { reportFrom = rf.value; viewReports(); });
+  if (rt) rt.addEventListener('change', () => { reportTo = rt.value; viewReports(); });
+}
+
+function reportCsv() {
+  const [from, to] = reportDates();
+  const r = profitReport(from, to);
+  const cell = (v) => (typeof v === 'number' ? v.toFixed(2).replace(/\.00$/, (m) => (Number.isInteger(v) ? '' : m)) : `"${String(v).replace(/"/g, '""')}"`);
+  const lines = [['Date', 'Type', 'Number', 'Customer', 'Item', 'Qty', 'Sales excl VAT', 'Cost', 'GP'], ...r.rows].map((x) => x.map(cell).join(','));
+  const name = `GP report ${from || 'start'} to ${to || today()}.csv`;
+  downloadFile(new File(['﻿' + lines.join('\r\n')], name, { type: 'text/csv' }));
+  toast('Report downloaded');
 }
 
 /* ---------- payments ---------- */
@@ -1056,6 +1170,13 @@ const ACT = {
     db.docs = db.docs.filter((x) => x.id !== d.id);
     saveDb(); toast(`${d.number} deleted`); go('#/documents/' + d.type);
   },
+  'report-range': (t, e) => {
+    e.preventDefault();
+    reportRange = t.dataset.k;
+    if (reportRange === 'custom' && !reportFrom) { reportFrom = today().slice(0, 7) + '-01'; reportTo = today(); }
+    viewReports();
+  },
+  'report-csv': () => reportCsv(),
   'stock-filter': (t, e) => { e.preventDefault(); stockFilter = t.dataset.k; viewItems(); },
   'item-edit': (t) => itemModal(t.dataset.id),
   'item-receive': (t) => receiveModal(t.dataset.id),
@@ -1116,6 +1237,7 @@ document.addEventListener('click', (e) => {
 
 function readInput(el) {
   if (el.type === 'checkbox') return el.checked;
+  if (el.hasAttribute('data-optnum')) return el.value.trim() === '' ? '' : num(el.value);
   if (el.hasAttribute('data-num')) return num(el.value);
   return el.value;
 }
