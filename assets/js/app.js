@@ -11,6 +11,7 @@ let dirty = false;
 let currentHash = '';
 let listQuery = '';
 let stockFilter = 'stock';
+let redraw = null; // the current screen's charts, drawn again when the window changes size
 const DETAIL_HINTS = ['Serial no', 'Model', 'Brand', 'Size', 'Colour', 'Condition', 'Warranty', 'Year', 'Code', 'VIN', 'Registration', 'Mileage'];
 
 const getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
@@ -161,6 +162,8 @@ function route() {
   if (hash !== currentHash) { dirty = false; }
   currentHash = hash;
   closeModal();
+  redraw = null;
+  if (typeof hideTip === 'function') hideTip();
   const [, page, arg] = hash.split('/');
   renderSide();
   window.scrollTo(0, 0);
@@ -203,7 +206,6 @@ function viewDashboard() {
     const key = localISO(dt).slice(0, 7);
     months.push({ key, label: MONTHS[dt.getMonth()], val: netFor(key) });
   }
-  const peak = Math.max(1, ...months.map((m) => m.val));
 
   const attention = [
     ...inv.filter((d) => docStatus(d).label === 'Overdue').map((d) => ({ d, why: `Overdue since ${fmtDate(d.dueDate)}`, amt: outstanding(d) })),
@@ -219,7 +221,7 @@ function viewDashboard() {
       <div><div class="eyebrow">${fmtDate(today())}</div><h1>${hello}</h1></div>
     </div>
     ${Sync.status().signedIn ? '' : `<section class="card pad sync-nudge"><div><b>Sync is off on this device.</b><p class="hint">Sign in to keep this computer and your phone in step, with an online copy of everything.</p></div><button class="btn primary" data-act="signin-modal">Sign in</button></section>`}
-    <div class="stats">
+    <div class="stats stats-5">
       <div class="stat stat-hero"><span>Sales this month</span><b>${money(months[5].val)}</b><i>${inv.filter((d) => d.date.startsWith(month)).length} invoice(s) · net of refunds</i></div>
       <div class="stat"><span>Gross profit this month</span><b>${money(gpMonth.gp)}</b><i>${pct(gpMonth.margin)} margin · ${pct(gpMonth.markup)} markup${gpMonth.missing ? ` · ${gpMonth.missing} line(s) without cost` : ''}</i></div>
       <div class="stat"><span>Owed to you</span><b>${money(owed)}</b><i>${inv.filter((d) => outstanding(d) > 0).length} unpaid invoice(s)</i></div>
@@ -233,8 +235,8 @@ function viewDashboard() {
       </section>
       <div class="dash-col">
         <section class="card">
-          <div class="card-head"><h3>Last 6 months</h3></div>
-          <div class="bars">${months.map((m) => `<div class="bar" title="${esc(money(m.val))}"><em>${m.val ? moneyShort(m.val) : ''}</em><span style="height:${Math.max(2, Math.round(Math.max(0, m.val) / peak * 100))}%"></span><i>${m.label}</i></div>`).join('')}</div>
+          <div class="card-head"><h3>Last 6 months</h3><a href="#/reports">See reports</a></div>
+          <div class="viz-host dash-viz" id="viz-dash"></div>
         </section>
         <section class="card">
           <div class="card-head"><h3>Needs attention</h3></div>
@@ -244,6 +246,7 @@ function viewDashboard() {
         </section>
       </div>
     </div>`;
+  drawDashChart();
 }
 
 /* ---------- documents list ---------- */
@@ -251,6 +254,16 @@ function docTable(list) {
   return `<table class="tbl tbl-docs"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>
     ${list.map((d) => `<tr data-act="open-doc" data-id="${d.id}"><td>${plate(d)}</td><td class="nowrap">${fmtDate(d.date)}</td><td class="who"><b>${esc(d.customer.name)}</b><span>${esc(docSummary(d))}</span></td><td class="r nowrap"><b>${d.type === 'refund' ? '−' : ''}${money(calcDoc(d).total)}</b></td><td>${pill(docStatus(d))}</td></tr>`).join('')}
   </tbody></table>`;
+}
+
+function drawDashChart() {
+  const host = $('#viz-dash');
+  if (!host) return;
+  const dt = new Date(); dt.setDate(1); dt.setMonth(dt.getMonth() - 5);
+  const from = localISO(dt), to = today();
+  const pb = profitBuckets(profitReport(from, to).days, from, to);
+  redraw = () => drawProfitColumns(host, pb.buckets);
+  redraw();
 }
 
 function viewDocuments(type) {
@@ -663,7 +676,7 @@ function customerModal(id) {
 /* Invoices count as sales, refunds take sales and cost back off; quotations are shown separately. */
 function profitReport(from, to) {
   const inRange = (d) => (!from || d.date >= from) && (!to || d.date <= to);
-  const r = { sales: 0, covered: 0, cost: 0, gp: 0, vat: 0, invoices: 0, refunds: 0, missing: 0, months: {}, items: {}, customers: {}, rows: [], quotes: { n: 0, sales: 0, covered: 0, cost: 0, gp: 0 } };
+  const r = { sales: 0, covered: 0, cost: 0, gp: 0, vat: 0, invoices: 0, refunds: 0, missing: 0, months: {}, days: {}, items: {}, customers: {}, rows: [], quotes: { n: 0, sales: 0, covered: 0, cost: 0, gp: 0 } };
   const bump = (map, key, name, l, sign) => {
     const x = map[key] || (map[key] = { name, qty: 0, sales: 0, covered: 0, cost: 0, gp: 0, known: 0 });
     x.qty += sign * lineQty(l.it); x.sales += sign * l.sales;
@@ -684,6 +697,8 @@ function profitReport(from, to) {
     const mm = r.months[m] || (r.months[m] = { sales: 0, covered: 0, cost: 0, gp: 0, known: 0 });
     mm.known += pr.lines.length - pr.missing;
     mm.sales += sign * pr.sales; mm.covered += sign * pr.covered; mm.cost += sign * pr.cost; mm.gp += sign * pr.gp;
+    const dd = r.days[d.date] || (r.days[d.date] = { sales: 0, covered: 0, cost: 0, gp: 0 });
+    dd.sales += sign * pr.sales; dd.covered += sign * pr.covered; dd.cost += sign * pr.cost; dd.gp += sign * pr.gp;
     for (const l of pr.lines) {
       const name = itemTitle(l.it).split('\n')[0];
       bump(r.items, l.it.productId || name.trim().toLowerCase(), name, l, sign);
@@ -721,6 +736,7 @@ function viewReports() {
   const items = Object.values(r.items).sort((a, b) => b.gp - a.gp || b.sales - a.sales);
   const custs = Object.values(r.customers).sort((a, b) => b.sales - a.sales);
   const empty = !r.invoices && !r.refunds;
+  const pb = profitBuckets(r.days, from, to);
   view.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Private — for you, never printed</div><h1>Reports</h1></div>
       <button class="btn" data-act="report-csv" ${empty ? 'disabled' : ''}>Download for Excel</button></div>
@@ -734,12 +750,22 @@ function viewReports() {
     </div>
     ${r.missing ? `<p class="hint warn-line">${r.missing} invoice line(s) in this period have no cost, so they are left out of GP, margin and markup. Edit those invoices and add a cost to include them.</p>` : ''}
     ${empty ? `<section class="card"><div class="empty"><b>No sales in this period.</b><p>Reports fill in as you invoice. Add a cost to each line (it is never printed) to see GP and markup.</p></div></section>` : `
+    <div class="chart-grid">
+      <section class="card pad chart-card chart-wide"><div class="chart-head"><h3>Sales, cost and gross profit</h3><span class="dim">by ${pb.unit}</span></div><div class="viz-host" id="viz-cols"></div></section>
+      <section class="card pad chart-card"><div class="chart-head"><h3>GP margin</h3><span class="dim">by ${pb.unit}</span></div><div class="viz-host" id="viz-margin"></div></section>
+      <section class="card pad chart-card"><div class="chart-head"><h3>Top items by gross profit</h3></div>${rankBarsHtml(Object.values(r.items), 'No items with a cost in this period.')}</section>
+      <section class="card pad chart-card"><div class="chart-head"><h3>Top customers by gross profit</h3></div>${rankBarsHtml(Object.values(r.customers), 'No customers with costed sales in this period.')}</section>
+    </div>
     <div class="report-grid">
       <section class="card"><div class="card-head"><h3>By month</h3></div><table class="tbl tbl-rep">${head('Month')}<tbody>${months.map((k) => row(`${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`, r.months[k])).join('')}</tbody></table></section>
       <section class="card"><div class="card-head"><h3>By item</h3><span class="dim">best GP first</span></div><table class="tbl tbl-rep">${head('Item')}<tbody>${items.slice(0, 25).map((x) => row(x.name, x, `<span>${x.qty} sold</span>`)).join('')}</tbody></table></section>
       <section class="card"><div class="card-head"><h3>By customer</h3><span class="dim">biggest first</span></div><table class="tbl tbl-rep">${head('Customer')}<tbody>${custs.slice(0, 25).map((x) => row(x.name, x)).join('')}</tbody></table></section>
     </div>`}
     ${r.quotes.n ? `<section class="card pad quotes-gp"><h3>Open quotations in this period</h3><p>${r.quotes.n} quote(s) worth <b>${money(r.quotes.sales)}</b> excl. VAT, with <b>${money(r.quotes.gp)}</b> potential GP (${pct(gpRatios(r.quotes.gp, r.quotes.covered, r.quotes.cost).margin)} margin) if they are accepted.</p></section>` : ''}`;
+  if (!empty) {
+    redraw = () => { drawProfitColumns($('#viz-cols'), pb.buckets); drawMarginLine($('#viz-margin'), pb.buckets); };
+    redraw();
+  }
   const rf = $('#rep-from'), rt = $('#rep-to');
   if (rf) rf.addEventListener('change', () => { reportFrom = rf.value; viewReports(); });
   if (rt) rt.addEventListener('change', () => { reportTo = rt.value; viewReports(); });
@@ -1276,6 +1302,8 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('resize', fitSheets);
+let redrawTimer;
+window.addEventListener('resize', () => { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => redraw && redraw(), 150); });
 window.addEventListener('hashchange', route);
 
 /* liquid glass: the light on a surface follows the pointer (mouse and trackpad only) */
