@@ -164,11 +164,10 @@ function renderSheet(d) {
 
 /* ---------- pages ----------
    Every page is a fixed A4 sheet (794 x 1123 px): it never stretches, shrinks or changes font.
-   Page 1 carries the letterhead and takes at most FIRST_PAGE_ITEMS items. Each later page takes
-   as many items as genuinely fit (measured, not guessed). The totals, signatures and terms go on
+   Each page, the letterhead page included, takes as many items as genuinely fit (measured, not
+   guessed); a one-page invoice keeps everything on page 1 whenever items and totals fit together. The totals, signatures and terms go on
    the last page, always together with at least one item. A running "Carried forward" /
    "Brought forward" amount links the pages. */
-const FIRST_PAGE_ITEMS = 10;
 const PAGE_H = 1123;
 
 function onePage(parts, idx, p, total, last) {
@@ -201,8 +200,8 @@ function planPages(parts) {
   const range = (from, count) => Array.from({ length: count }, (_, k) => from + k);
   if (typeof document === 'undefined' || !document.body) {
     // no page to measure (not expected in the app): fall back to fixed counts
-    const plan = [range(0, Math.min(FIRST_PAGE_ITEMS, n))];
-    for (let i = FIRST_PAGE_ITEMS; i < n; i += 20) plan.push(range(i, Math.min(20, n - i)));
+    const plan = [range(0, Math.min(10, n))];
+    for (let i = 10; i < n; i += 20) plan.push(range(i, Math.min(20, n - i)));
     return plan;
   }
   if (!pageMeasure || !pageMeasure.isConnected) {
@@ -228,7 +227,7 @@ function planPages(parts) {
   if (n === 0) plan.push([]);
   for (let p = 0; i < n; p++) {
     const left = n - i;
-    const limit = p === 0 ? Math.min(FIRST_PAGE_ITEMS, left) : left;
+    const limit = left;
     // everything left, with the totals, on this page?
     if (left <= limit && fits(p, i, left, true)) { plan.push(range(i, left)); i = n; break; }
     // otherwise fill the page, keeping at least one item back for the totals page
