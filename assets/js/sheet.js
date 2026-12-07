@@ -43,6 +43,7 @@ function renderSheet(d) {
     : `<div class="lh-mono">${esc(monogram(co.name))}</div>`;
 
   const meta = [
+    [`${d.type === 'refund' ? 'Credit note' : T.label} no`, esc(d.number || '—')],
     ['Date', fmtDate(d.date)],
     T.dateLabel && d.dueDate ? [T.dateLabel, fmtDate(d.dueDate)] : null,
     d.reference ? ['Reference', esc(d.reference)] : null,
@@ -52,7 +53,7 @@ function renderSheet(d) {
   const custLines = [
     cust.address && nl2br(cust.address),
     [cust.phone, cust.email].filter(Boolean).map(esc).join(' · '),
-    [cust.idNo && `ID / Reg no: ${esc(cust.idNo)}`, cust.taxNo && `${taxName} no: ${esc(cust.taxNo)}`].filter(Boolean).join(' · '),
+    [cust.idNo && `ID / Reg no ${esc(cust.idNo)}`, cust.taxNo && `${taxName} no ${esc(cust.taxNo)}`].filter(Boolean).join(' · '),
   ].filter(Boolean).map((l) => `<div>${l}</div>`).join('');
 
   const rowHtml = d.items.map((it, i) => {
@@ -92,11 +93,11 @@ function renderSheet(d) {
     tot.push(`<div class="t-row"><span>${taxName} @ ${c.rate}%</span><span>${money(c.tax)}</span></div>`);
   }
   tot.push(`<div class="t-row t-total"><span>${d.type === 'refund' ? 'Total refund' : 'Total'}</span><span>${money(c.total)}</span></div>`);
-  if (s.eoe && d.type !== 'refund') tot.push('<div class="t-row t-small"><span></span><span>E&amp;OE</span></div>');
   if (d.type === 'invoice' && c.paid > 0) {
     tot.push(`<div class="t-row"><span>Paid</span><span>−${money(c.paid)}</span></div>`);
     tot.push(`<div class="t-row t-due"><span>Balance due</span><span>${money(Math.max(0, c.balance))}</span></div>`);
   }
+  if (s.eoe && d.type !== 'refund') tot.push('<div class="t-row t-small"><span></span><span>E&amp;OE</span></div>');
 
   const left = [];
   if (d.type === 'refund') {
