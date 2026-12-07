@@ -308,13 +308,11 @@ h1 .plate { font-size: 15px; padding: 8px 12px; transform: translateY(-2px); }
 }
 
 /* Printing: page margins top and bottom so long documents break cleanly onto page 2 */
-/* Print: one A4 page. Laid out at 182 x 250 mm so it still fits inside whatever margins a
-   phone or printer adds; app.js scales anything longer down to fit. */
+/* Print: the same fixed A4 pages as the preview, each printed at 84% (about 177 x 250 mm)
+   so it fits inside the margins a phone or printer adds. */
 @page { size: A4; margin: 12mm; }
-#print-root .sheet { width: 182mm; min-height: 250mm; padding: 0; box-shadow: none; }
-#print-root .lh-band .lh { margin: 0; border-radius: 10px; padding: 22px 26px; }
-#print-root .lh-band .lh-rule { margin: 0 0 26px; }
-#print-root.measure { display: block; position: fixed; left: -10000px; top: 0; }
+#print-root .sheet { zoom: .84; margin: 0 auto; box-shadow: none; border-radius: 0; break-after: page; page-break-after: always; break-inside: avoid; }
+#print-root .sheet:last-child { break-after: auto; page-break-after: auto; }
 @media print {
   body { background: #fff; }
   #app, #modal-root, #toast, #lock, .pdf-host, .html2canvas-container { display: none !important; }
@@ -719,3 +717,61 @@ body::after {
 .stats.stats-5 { grid-template-columns: 1.2fr repeat(4, minmax(0, 1fr)); }
 .stats-5 .stat b { font-size: clamp(24px, 2.2vw, 36px); }
 @media (max-width: 1180px) { .stats.stats-5 { grid-template-columns: 1fr 1fr; } .stats-5 .stat-hero { grid-column: 1 / -1; } }
+
+/* ---------- fixed A4 pages ---------- */
+.sheet { height: 1123px; min-height: 0; overflow: hidden; }
+.sheet-stack { display: flex; flex-direction: column; gap: 24px; }
+.sheet-fit { box-shadow: none !important; border-radius: 0 !important; overflow: visible; }
+.sheet-fit .sheet { border-radius: 10px; box-shadow: 0 1px 1px rgba(12, 32, 24, .05), 0 30px 60px -30px rgba(12, 32, 24, .5), 0 0 0 1px rgba(255, 255, 255, .7); }
+.page-measure { position: fixed; left: -10000px; top: 0; width: 794px; visibility: hidden; pointer-events: none; }
+.sheet:not(.last) .sheet-foot { margin-top: auto; }
+.cont-head { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; }
+.cont-co { font: 400 22px/1.1 var(--serif); margin-right: 14px; }
+.cont-doc, .cont-cust { font-size: 11.500px; color: #5d6561; }
+.cont-head + .lh-rule { margin: 12px 0 18px; }
+.lh-band .cont-head + .lh-rule { height: 2px; background: linear-gradient(90deg, var(--accent) 0 64px, #e4e7e4 64px); }
+.cont-note { margin-top: 12px; text-align: right; font-size: 11px; color: #7b837f; }
+/* a little tighter so ten items and the totals usually share the first page */
+.items td { padding-top: 9px; padding-bottom: 9px; }
+.sigs { padding-top: 40px; }
+
+/* compact first page: "Bill to" sits beside the dates; tighter spacing (same font sizes) */
+.sheet { padding: 44px 52px 32px; }
+.lh-band .lh { margin: -44px -52px 0; padding: 28px 52px 24px; }
+.lh-rule { margin: 14px 0 20px; }
+.lh-band .lh-rule { margin: 0 0 22px; }
+.doc-head { align-items: flex-start; margin-bottom: 16px; }
+.doc-title { font-size: 40px; margin-bottom: 8px; }
+.doc-left .party { margin: 16px 0 0; }
+.meta-row { padding: 4px 0; }
+.summary { margin-top: 16px; }
+.sum-left { gap: 12px; }
+.sigs { padding-top: 26px; gap: 22px; }
+.terms, .sigs + .terms { margin-top: 14px; }
+.sheet > .terms:not(.sigs + .terms) { padding-top: 20px; }
+.queries { margin-top: 10px; }
+.sheet-foot { margin-top: 12px; }
+
+/* fit ten items and the totals on one A4 page (same font sizes, less air) */
+.sheet { padding: 38px 52px 28px; }
+.lh-band .lh { margin: -38px -52px 0; }
+.lh-rule { margin: 12px 0 16px; }
+.doc-head { margin-bottom: 12px; }
+.items td { padding-top: 7px; padding-bottom: 7px; }
+.summary { margin-top: 12px; }
+.blk h4 { margin-bottom: 4px; }
+.bank { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.t-row { padding-top: 4px; padding-bottom: 4px; }
+.t-total { padding: 10px 14px; margin-top: 4px; }
+.t-small { padding-top: 2px; }
+.sigs { padding-top: 16px; }
+.sigs span { height: 22px; }
+.terms, .sigs + .terms { margin-top: 10px; }
+.queries { margin-top: 6px; }
+.sheet-foot { margin-top: 10px; padding-top: 8px; }
+
+.doc-titlerow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.doc-titlerow .doc-title { margin-bottom: 0; }
+.doc-left .party { margin-top: 14px; }
+.t-small { padding-top: 1px; padding-bottom: 0; line-height: 1.3; }
+.lh-rule { margin: 10px 0 14px; }

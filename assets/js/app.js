@@ -77,24 +77,11 @@ function setPreview(html) {
   $('#print-root').innerHTML = html;
   fitSheets();
 }
-/* Fit the print copy onto one page. The page is laid out narrower and shorter than A4 so it
-   still fits when a phone or printer adds its own margins; anything longer is scaled down. */
-const MM = 96 / 25.4;
-const PRINT_FIT_H = 250 * MM;
-function preparePrint() {
-  const root = $('#print-root');
-  const sheet = root && root.firstElementChild;
-  if (!sheet) return;
-  sheet.style.zoom = '';
-  root.classList.add('measure');
-  const h = sheet.getBoundingClientRect().height;
-  root.classList.remove('measure');
-  if (h > PRINT_FIT_H + 1) sheet.style.zoom = (PRINT_FIT_H / h).toFixed(4);
-}
-window.addEventListener('beforeprint', preparePrint);
+/* Printing uses the same fixed A4 pages as the preview and the PDF. Each page is printed at
+   84% so it fits inside whatever margins a phone or printer adds (see the print styles). */
+function preparePrint() {}
 
 function printSheet(d) {
-  preparePrint();
   const old = document.title;
   if (d) document.title = `${d.number} - ${d.customer.name || DOC_TYPES[d.type].label}`;
   window.print();
@@ -338,7 +325,7 @@ function viewDoc(id) {
 /* The PDF is made as soon as a document opens, so Share can open the share sheet straight from
    the tap (phones only allow that directly from a tap, not after a wait). */
 let pdfReady = null;
-function makePdf(d) {
+function makePdf(d, attempt = 1) {
   const job = { id: d.id, file: null };
   pdfReady = job;
   const btns = $$('[data-act="pdf-share"], [data-act="pdf-download"]');
@@ -348,8 +335,10 @@ function makePdf(d) {
     if (pdfReady !== job) return;
     btns.forEach((b) => { b.innerHTML = b.dataset.label; b.disabled = false; });
   }).catch((e) => {
-    console.error(e);
     if (pdfReady !== job) return;
+    // e.g. the print dialog was opened while the PDF was being drawn: try again shortly
+    if (attempt < 3) { btns.forEach((b) => { b.innerHTML = b.dataset.label; }); setTimeout(() => { if (pdfReady === job) makePdf(d, attempt + 1); }, 1200); return; }
+    console.error(e);
     btns.forEach((b) => { b.textContent = 'PDF unavailable — use Print'; });
   });
 }
@@ -1324,6 +1313,13 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(pr
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => {
+    if (!$('#preview')) return;
+    if (draft && /^#\/(new|edit)\//.test(location.hash)) refreshEditor(); else route();
+  });
+}
 
 loadDb();
 syncStock();

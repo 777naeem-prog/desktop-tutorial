@@ -1,5 +1,5 @@
 'use strict';
-/* NN Trading POS — a one-page A4 PDF of a document, made in the browser.
+/* NN Trading POS — an A4 PDF of a document, made in the browser.
    The letterhead sheet is drawn to an image (html2canvas), shrunk if a long document
    would not otherwise fit, and wrapped in a single-page PDF. Because it does not go
    through the phone's or computer's print settings, it is always exactly one A4 page. */
@@ -13,36 +13,33 @@ function pdfFileName(d) {
   return `${d.number} ${who}`.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
 }
 
-/* the sheet as a canvas exactly one A4 page in proportion */
-async function sheetCanvas(d) {
+/* each A4 page of the document as a canvas */
+async function sheetCanvases(d) {
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = renderSheet(d);
+  const pages = [...tmp.querySelectorAll('.sheet')];
   const host = document.createElement('div');
   host.className = 'pdf-host';
-  host.innerHTML = renderSheet(d);
   document.body.appendChild(host);
+  const out = [];
   try {
-    const sheet = host.firstElementChild;
-    const h = Math.max(SHEET_H, Math.ceil(sheet.getBoundingClientRect().height));
-    const shot = await html2canvas(sheet, {
-      scale: PDF_SCALE, backgroundColor: '#ffffff', logging: false,
-      width: SHEET_W, height: h, windowWidth: SHEET_W, windowHeight: h, scrollX: 0, scrollY: 0,
-    });
-    const out = document.createElement('canvas');
-    out.width = SHEET_W * PDF_SCALE; out.height = SHEET_H * PDF_SCALE;
-    const ctx = out.getContext('2d');
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
-    // a document longer than one page is shrunk to fit, and centred
-    const k = Math.min(out.width / shot.width, out.height / shot.height);
-    const w = shot.width * k, hh = shot.height * k;
-    ctx.drawImage(shot, (out.width - w) / 2, 0, w, hh);
-    return out;
+    for (const page of pages) {
+      host.textContent = '';
+      host.appendChild(page);
+      out.push(await html2canvas(page, {
+        scale: PDF_SCALE, backgroundColor: '#ffffff', logging: false,
+        width: SHEET_W, height: SHEET_H, windowWidth: SHEET_W, windowHeight: SHEET_H, scrollX: 0, scrollY: 0,
+      }));
+    }
   } finally {
     host.remove();
   }
+  return out;
 }
 
-/* minimal single-page PDF holding one JPEG that fills an A4 page */
-function jpegToPdf(jpeg, pxW, pxH, title) {
+/* minimal PDF: one A4 page per JPEG, each filling its page */
+function jpegsToPdf(images, title) {
   const enc = new TextEncoder();
   const parts = [], at = [];
   let len = 0;
@@ -55,28 +52,37 @@ function jpegToPdf(jpeg, pxW, pxH, title) {
   };
   const text = (s) => String(s).replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, '\\$&');
   const draw = enc.encode(`q ${PDF_W} 0 0 ${PDF_H} 0 0 cm /Im0 Do Q`);
+  // objects: 1 catalog, 2 page tree, then three per page (page, image, contents), then info
+  const pageObj = (i) => 3 + i * 3;
+  const info = 3 + images.length * 3;
   push('%PDF-1.4\n');
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
-  obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
-  obj(4, `<< /Type /XObject /Subtype /Image /Width ${pxW} /Height ${pxH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>`, jpeg);
-  obj(5, `<< /Length ${draw.length} >>`, draw);
-  obj(6, `<< /Title (${text(title)}) /Producer (NN Trading POS) >>`);
+  obj(2, `<< /Type /Pages /Kids [${images.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] /Count ${images.length} >>`);
+  images.forEach((im, i) => {
+    const n = pageObj(i);
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] /Resources << /XObject << /Im0 ${n + 1} 0 R >> >> /Contents ${n + 2} 0 R >>`);
+    obj(n + 1, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpeg.length} >>`, im.jpeg);
+    obj(n + 2, `<< /Length ${draw.length} >>`, draw);
+  });
+  obj(info, `<< /Title (${text(title)}) /Producer (NN Trading POS) >>`);
   const xref = len;
-  let table = 'xref\n0 7\n0000000000 65535 f \n';
-  for (let n = 1; n <= 6; n++) table += `${String(at[n]).padStart(10, '0')} 00000 n \n`;
+  let table = `xref\n0 ${info + 1}\n0000000000 65535 f \n`;
+  for (let n = 1; n <= info; n++) table += `${String(at[n]).padStart(10, '0')} 00000 n \n`;
   push(table);
-  push(`trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  push(`trailer\n<< /Size ${info + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(parts, { type: 'application/pdf' });
 }
 
 /* → a File ready to download or share */
 async function docPdfFile(d) {
-  const canvas = await sheetCanvas(d);
-  const blob = await new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('Could not draw the page'))), 'image/jpeg', 0.9));
-  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  const canvases = await sheetCanvases(d);
+  const images = [];
+  for (const cv of canvases) {
+    const blob = await new Promise((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error('Could not draw the page'))), 'image/jpeg', 0.9));
+    images.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height });
+  }
   const name = pdfFileName(d);
-  return new File([jpegToPdf(jpeg, canvas.width, canvas.height, name.replace(/\.pdf$/, ''))], name, { type: 'application/pdf' });
+  return new File([jpegsToPdf(images, name.replace(/\.pdf$/, ''))], name, { type: 'application/pdf' });
 }
 
 function canShareFiles() {

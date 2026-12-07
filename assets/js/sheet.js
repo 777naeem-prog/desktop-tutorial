@@ -33,8 +33,7 @@ function renderSheet(d) {
 
   const contact = [
     co.address && `<div>${nl2br(co.address)}</div>`,
-    co.phone && `<div><b>T</b> ${esc(co.phone)}</div>`,
-    co.email && `<div><b>E</b> ${esc(co.email)}</div>`,
+    (co.phone || co.email) && `<div>${[co.phone && `<b>T</b> ${esc(co.phone)}`, co.email && `<b>E</b> ${esc(co.email)}`].filter(Boolean).join('&ensp;')}</div>`,
     co.website && `<div><b>W</b> ${esc(co.website)}</div>`,
     co.taxNo && `<div><b>${taxName} no</b> ${esc(co.taxNo)}</div>`,
   ].filter(Boolean).join('');
@@ -52,13 +51,11 @@ function renderSheet(d) {
 
   const custLines = [
     cust.address && nl2br(cust.address),
-    cust.phone && esc(cust.phone),
-    cust.email && esc(cust.email),
-    cust.idNo && `ID / Reg no: ${esc(cust.idNo)}`,
-    cust.taxNo && `${taxName} no: ${esc(cust.taxNo)}`,
+    [cust.phone, cust.email].filter(Boolean).map(esc).join(' · '),
+    [cust.idNo && `ID / Reg no: ${esc(cust.idNo)}`, cust.taxNo && `${taxName} no: ${esc(cust.taxNo)}`].filter(Boolean).join(' · '),
   ].filter(Boolean).map((l) => `<div>${l}</div>`).join('');
 
-  const rows = d.items.map((it, i) => {
+  const rowHtml = d.items.map((it, i) => {
     let body;
     if (it.kind === 'vehicle') {
       const v = it.vehicle || {};
@@ -82,7 +79,8 @@ function renderSheet(d) {
       ${c.hasLineDisc ? `<td class="r">${num(it.discount) > 0 ? '−' + fmtNum(num(it.discount)) : ''}</td>` : ''}
       <td class="r"><b>${fmtNum(c.lines[i])}</b></td>
     </tr>`;
-  }).join('') || `<tr><td></td><td class="it-empty" colspan="${c.hasLineDisc ? 5 : 4}">No items yet</td></tr>`;
+  });
+  const emptyRow = `<tr><td></td><td class="it-empty" colspan="${c.hasLineDisc ? 5 : 4}">No items yet</td></tr>`;
 
   const tot = [];
   if (c.discount > 0) {
@@ -108,7 +106,7 @@ function renderSheet(d) {
   if (d.type === 'invoice' && (d.payments || []).length) {
     left.push(`<div class="blk"><h4>Payments received</h4>${d.payments.map((p) => `<p class="payline"><span>${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}</span><b>${money(num(p.amount))}</b></p>`).join('')}</div>`);
   }
-  if (d.type !== 'refund' && s.bank) left.push(`<div class="blk"><h4>Banking details</h4><p>${nl2br(s.bank)}</p></div>`);
+  if (d.type !== 'refund' && s.bank) left.push(`<div class="blk"><h4>Banking details</h4><p class="bank">${String(s.bank).split('\n').filter((l) => l.trim()).map((l) => `<span>${esc(l)}</span>`).join('')}</p></div>`);
   if (d.notes) left.push(`<div class="blk"><h4>Notes</h4><p>${nl2br(d.notes)}</p></div>`);
 
   const stamp = st && d.type === 'invoice' && (st.label === 'Paid' || st.label === 'Refunded')
@@ -123,42 +121,112 @@ function renderSheet(d) {
 
   const legal = co.regNo ? `Reg no ${esc(co.regNo)}` : '';
 
-  return `<article class="sheet lh-${esc(s.letterhead)}" style="--accent:${esc(s.accent)};--on-accent:${onAccent(s.accent)};--soft:${softTint(s.accent, 0.08)}">
-    <header class="lh">
+  const parts = {
+    attrs: `class="sheet lh-${esc(s.letterhead)}" style="--accent:${esc(s.accent)};--on-accent:${onAccent(s.accent)};--soft:${softTint(s.accent, 0.08)}"`,
+    top: `<header class="lh">
       <div class="lh-brand">${mark}<div><div class="lh-name">${esc(co.name)}</div>${co.tagline ? `<div class="lh-tag">${esc(co.tagline)}</div>` : ''}</div></div>
       <div class="lh-contact">${contact}</div>
     </header>
     <div class="lh-rule"></div>
-
     <section class="doc-head">
-      <div>
-        <div class="doc-title">${docTitle(d)}</div>
-        <div class="plate">${esc(d.number || '—')}</div>
+      <div class="doc-left">
+        <div class="doc-titlerow"><div class="doc-title">${docTitle(d)}</div><div class="plate">${esc(d.number || '—')}</div></div>
+        <section class="party">
+          <h4>${T.party}</h4>
+          <div class="party-name">${esc(cust.name) || '<span class="ghost">Customer name</span>'}</div>
+          <div class="party-lines">${custLines}</div>
+        </section>
       </div>
       <div class="meta">${meta}</div>
-    </section>
-
-    <section class="party">
-      <h4>${T.party}</h4>
-      <div class="party-name">${esc(cust.name) || '<span class="ghost">Customer name</span>'}</div>
-      <div class="party-lines">${custLines}</div>
-    </section>
-
-    <table class="items">
-      <thead><tr><th class="c-n">#</th><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th>${c.hasLineDisc ? '<th class="r">Discount</th>' : ''}<th class="r">Amount</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-
-    <section class="summary">
+    </section>`,
+    cont: `<header class="cont-head">
+      <div><span class="cont-co">${esc(co.name)}</span><span class="cont-doc">${docTitle(d)} ${esc(d.number || '')} · continued</span></div>
+      <span class="cont-cust">${esc(cust.name)}</span>
+    </header>
+    <div class="lh-rule"></div>`,
+    thead: `<thead><tr><th class="c-n">#</th><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th>${c.hasLineDisc ? '<th class="r">Discount</th>' : ''}<th class="r">Amount</th></tr></thead>`,
+    rows: rowHtml,
+    emptyRow,
+    end: `<section class="summary">
       <div class="sum-left">${left.join('')}</div>
       <div class="totals">${tot.join('')}${stamp}</div>
     </section>
-
     ${sigs}
     ${d.terms ? `<div class="terms"><h4>Terms</h4><p>${nl2br(d.terms)}</p></div>` : ''}
-    ${s.contactLine ? `<p class="queries">${nl2br(s.contactLine)}</p>` : ''}
-    <footer class="sheet-foot"><span>${esc(s.footer)}</span><span>${legal}</span></footer>
-  </article>`;
+    ${s.contactLine ? `<p class="queries">${nl2br(s.contactLine)}</p>` : ''}`,
+    foot: esc(s.footer),
+    legal,
+  };
+  return buildPages(parts, planPages(parts));
+}
+
+/* ---------- pages ----------
+   Every page is a fixed A4 sheet (794 x 1123 px) that never stretches or shrinks.
+   Up to ITEMS_PER_PAGE items per page; the totals, signatures and terms go on the last page.
+   If something does not fit, the last item on that page moves to the next one. */
+const ITEMS_PER_PAGE = 10;
+const PAGE_H = 1123;
+
+function buildPages(parts, plan) {
+  const total = plan.length;
+  return `<div class="sheet-stack">${plan.map((idx, p) => {
+    const first = p === 0, last = p === total - 1;
+    const rows = idx.map((i) => parts.rows[i]).join('') || (first && !parts.rows.length ? parts.emptyRow : '');
+    const table = rows ? `<table class="items">${parts.thead}<tbody>${rows}</tbody></table>` : '';
+    const pageNo = total > 1 ? `Page ${p + 1} of ${total}` : '';
+    return `<article ${parts.attrs.replace('class="sheet ', `class="sheet${last ? ' last' : ''} `)}>
+      ${first ? parts.top : parts.cont}
+      ${table}
+      ${last ? parts.end : `<p class="cont-note">Continued on page ${p + 2}</p>`}
+      <footer class="sheet-foot"><span>${parts.foot}</span><span>${[parts.legal, pageNo].filter(Boolean).join(' · ')}</span></footer>
+    </article>`;
+  }).join('')}</div>`;
+}
+
+/* split the items over pages, checking the real height of each page */
+let pageMeasure = null;
+function planPages(parts) {
+  const n = parts.rows.length;
+  const plan = [];
+  for (let i = 0; i < n; i += ITEMS_PER_PAGE) plan.push(Array.from({ length: Math.min(ITEMS_PER_PAGE, n - i) }, (_, k) => i + k));
+  if (!plan.length) plan.push([]);
+  if (typeof document === 'undefined' || !document.body) return plan;
+  if (!pageMeasure || !pageMeasure.isConnected) {
+    pageMeasure = document.createElement('div');
+    pageMeasure.className = 'page-measure';
+    pageMeasure.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(pageMeasure);
+  }
+  // keep every page at or under the item limit by pushing extras forward
+  const cascade = () => {
+    for (let k = 0; k < plan.length; k++) {
+      while (plan[k].length > ITEMS_PER_PAGE) {
+        if (!plan[k + 1]) plan.push([]);
+        plan[k + 1].unshift(plan[k].pop());
+      }
+    }
+  };
+  for (let guard = 0; guard < 4 * n + 8; guard++) {
+    pageMeasure.innerHTML = buildPages(parts, plan);
+    const pages = pageMeasure.querySelectorAll('.sheet');
+    let k = -1;
+    for (let i = 0; i < pages.length; i++) if (pages[i].scrollHeight > PAGE_H + 1) { k = i; break; }
+    if (k < 0) break;
+    if (plan[k].length > 1) {
+      // move this page's last item to the next page
+      if (!plan[k + 1]) plan.push([]);
+      plan[k + 1].unshift(plan[k].pop());
+      cascade();
+    } else if (k === plan.length - 1 && plan[k].length === 1 && k > 0 && plan[k - 1].length < ITEMS_PER_PAGE) {
+      break; // a single very tall item: nothing more to do
+    } else if (k === plan.length - 1 && plan[k].length === 1) {
+      plan.push([]); // the totals go on a page of their own
+    } else {
+      break; // one item taller than a page: leave it
+    }
+  }
+  pageMeasure.textContent = '';
+  return plan;
 }
 
 function sampleDoc() {
