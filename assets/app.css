@@ -775,3 +775,7 @@ body::after {
 .doc-left .party { margin-top: 14px; }
 .t-small { padding-top: 1px; padding-bottom: 0; line-height: 1.3; }
 .lh-rule { margin: 10px 0 14px; }
+
+/* running total between pages */
+.items tr.fwd td { padding-top: 6px; padding-bottom: 6px; font-size: 11.500px; color: #5d6561; background: #f6f8f6; }
+.items tr.fwd td:last-child b { color: #151a18; }

@@ -146,6 +146,8 @@ function renderSheet(d) {
     <div class="lh-rule"></div>`,
     thead: `<thead><tr><th class="c-n">#</th><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th>${c.hasLineDisc ? '<th class="r">Discount</th>' : ''}<th class="r">Amount</th></tr></thead>`,
     rows: rowHtml,
+    amounts: c.lines,
+    cols: c.hasLineDisc ? 6 : 5,
     emptyRow,
     end: `<section class="summary">
       <div class="sum-left">${left.join('')}</div>
@@ -161,69 +163,82 @@ function renderSheet(d) {
 }
 
 /* ---------- pages ----------
-   Every page is a fixed A4 sheet (794 x 1123 px) that never stretches or shrinks.
-   Up to ITEMS_PER_PAGE items per page; the totals, signatures and terms go on the last page.
-   If something does not fit, the last item on that page moves to the next one. */
-const ITEMS_PER_PAGE = 10;
+   Every page is a fixed A4 sheet (794 x 1123 px): it never stretches, shrinks or changes font.
+   Page 1 carries the letterhead and takes at most FIRST_PAGE_ITEMS items. Each later page takes
+   as many items as genuinely fit (measured, not guessed). The totals, signatures and terms go on
+   the last page, always together with at least one item. A running "Carried forward" /
+   "Brought forward" amount links the pages. */
+const FIRST_PAGE_ITEMS = 10;
 const PAGE_H = 1123;
 
-function buildPages(parts, plan) {
-  const total = plan.length;
-  return `<div class="sheet-stack">${plan.map((idx, p) => {
-    const first = p === 0, last = p === total - 1;
-    const rows = idx.map((i) => parts.rows[i]).join('') || (first && !parts.rows.length ? parts.emptyRow : '');
-    const table = rows ? `<table class="items">${parts.thead}<tbody>${rows}</tbody></table>` : '';
-    const pageNo = total > 1 ? `Page ${p + 1} of ${total}` : '';
-    return `<article ${parts.attrs.replace('class="sheet ', `class="sheet${last ? ' last' : ''} `)}>
+function onePage(parts, idx, p, total, last) {
+  const first = p === 0;
+  const before = idx.length ? parts.amounts.slice(0, idx[0]).reduce((a, v) => a + v, 0) : 0;
+  const upto = idx.length ? parts.amounts.slice(0, idx[idx.length - 1] + 1).reduce((a, v) => a + v, 0) : before;
+  const span = parts.cols - 1;
+  const fwd = (label, v) => `<tr class="fwd"><td></td><td colspan="${span - 1}">${label}</td><td class="r"><b>${fmtNum(v)}</b></td></tr>`;
+  let rows = idx.map((i) => parts.rows[i]).join('');
+  if (!rows && first && !parts.rows.length) rows = parts.emptyRow;
+  if (rows && !first && idx[0] > 0) rows = fwd('Brought forward', before) + rows;
+  if (rows && !last) rows += fwd('Carried forward', upto);
+  const table = rows ? `<table class="items">${parts.thead}<tbody>${rows}</tbody></table>` : '';
+  const pageNo = total > 1 ? `Page ${p + 1} of ${total}` : '';
+  return `<article ${parts.attrs.replace('class="sheet ', `class="sheet${last ? ' last' : ''} `)}>
       ${first ? parts.top : parts.cont}
       ${table}
       ${last ? parts.end : `<p class="cont-note">Continued on page ${p + 2}</p>`}
       <footer class="sheet-foot"><span>${parts.foot}</span><span>${[parts.legal, pageNo].filter(Boolean).join(' · ')}</span></footer>
     </article>`;
-  }).join('')}</div>`;
 }
 
-/* split the items over pages, checking the real height of each page */
+function buildPages(parts, plan) {
+  return `<div class="sheet-stack">${plan.map((idx, p) => onePage(parts, idx, p, plan.length, p === plan.length - 1)).join('')}</div>`;
+}
+
 let pageMeasure = null;
 function planPages(parts) {
   const n = parts.rows.length;
-  const plan = [];
-  for (let i = 0; i < n; i += ITEMS_PER_PAGE) plan.push(Array.from({ length: Math.min(ITEMS_PER_PAGE, n - i) }, (_, k) => i + k));
-  if (!plan.length) plan.push([]);
-  if (typeof document === 'undefined' || !document.body) return plan;
+  const range = (from, count) => Array.from({ length: count }, (_, k) => from + k);
+  if (typeof document === 'undefined' || !document.body) {
+    // no page to measure (not expected in the app): fall back to fixed counts
+    const plan = [range(0, Math.min(FIRST_PAGE_ITEMS, n))];
+    for (let i = FIRST_PAGE_ITEMS; i < n; i += 20) plan.push(range(i, Math.min(20, n - i)));
+    return plan;
+  }
   if (!pageMeasure || !pageMeasure.isConnected) {
     pageMeasure = document.createElement('div');
     pageMeasure.className = 'page-measure';
     pageMeasure.setAttribute('aria-hidden', 'true');
     document.body.appendChild(pageMeasure);
   }
-  // keep every page at or under the item limit by pushing extras forward
-  const cascade = () => {
-    for (let k = 0; k < plan.length; k++) {
-      while (plan[k].length > ITEMS_PER_PAGE) {
-        if (!plan[k + 1]) plan.push([]);
-        plan[k + 1].unshift(plan[k].pop());
-      }
-    }
+  // does this page fit on A4? (page numbers are given as 99 so the wording is never longer later)
+  const fits = (p, from, count, last) => {
+    pageMeasure.innerHTML = onePage(parts, range(from, count), p, 99, last);
+    return pageMeasure.firstElementChild.scrollHeight <= PAGE_H + 1;
   };
-  for (let guard = 0; guard < 4 * n + 8; guard++) {
-    pageMeasure.innerHTML = buildPages(parts, plan);
-    const pages = pageMeasure.querySelectorAll('.sheet');
-    let k = -1;
-    for (let i = 0; i < pages.length; i++) if (pages[i].scrollHeight > PAGE_H + 1) { k = i; break; }
-    if (k < 0) break;
-    if (plan[k].length > 1) {
-      // move this page's last item to the next page
-      if (!plan[k + 1]) plan.push([]);
-      plan[k + 1].unshift(plan[k].pop());
-      cascade();
-    } else if (k === plan.length - 1 && plan[k].length === 1 && k > 0 && plan[k - 1].length < ITEMS_PER_PAGE) {
-      break; // a single very tall item: nothing more to do
-    } else if (k === plan.length - 1 && plan[k].length === 1) {
-      plan.push([]); // the totals go on a page of their own
-    } else {
-      break; // one item taller than a page: leave it
+  // the most items from `from` that fit on page p, up to `limit`, at least 1
+  const most = (p, from, limit, last) => {
+    let lo = 1, hi = limit;
+    if (hi <= 1 || fits(p, from, hi, last)) return Math.max(1, hi);
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(p, from, mid, last)) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
+  const plan = [];
+  let i = 0;
+  if (n === 0) plan.push([]);
+  for (let p = 0; i < n; p++) {
+    const left = n - i;
+    const limit = p === 0 ? Math.min(FIRST_PAGE_ITEMS, left) : left;
+    // everything left, with the totals, on this page?
+    if (left <= limit && fits(p, i, left, true)) { plan.push(range(i, left)); i = n; break; }
+    // otherwise fill the page, keeping at least one item back for the totals page
+    let k = most(p, i, limit, false);
+    if (i + k >= n) k = Math.max(1, left - 1);
+    if (left === 1) {
+      // a single item that cannot share a page with the totals: totals get their own page
+      plan.push(range(i, 1)); i = n; plan.push([]); break;
     }
+    plan.push(range(i, k)); i += k;
   }
   pageMeasure.textContent = '';
   return plan;
